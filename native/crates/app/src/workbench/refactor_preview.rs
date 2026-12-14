@@ -184,7 +184,7 @@ impl Workbench {
     /// The message without a preview, else the tree over the Apply and Discard buttons.
     fn refactor_preview_body(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(preview) = self.refactor_preview.preview.as_ref() else {
-            return div().px(px(20.)).py(px(10.)).child("Invoke a code action, like rename, to see a preview of its changes here.");
+            return div().px(px(20.)).py(px(10.)).child(crate::nls::localize("Invoke a code action, like rename, to see a preview of its changes here.").into_owned());
         };
         let group_by_file = self.refactor_preview_group_by_file();
         let mut rows = Vec::new();
@@ -304,9 +304,9 @@ impl Workbench {
             .on_mouse_down(MouseButton::Right, cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                 // `MenuId.BulkEditContext`.
                 let actions = vec![
-                    MenuAction::Command { id: "refactorPreview.apply".into(), title: "Apply Refactoring".into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(Preview::has_checked_changes), checked: false, alt: None },
-                    MenuAction::Command { id: "refactorPreview.discard".into(), title: "Discard Refactoring".into(), enabled: true, checked: false, alt: None },
-                    MenuAction::Command { id: "refactorPreview.toggleGrouping".into(), title: "Group Changes By Type".into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(|preview| preview.categories.len() > 1), checked: !workbench.refactor_preview_group_by_file(), alt: None },
+                    MenuAction::Command { id: "refactorPreview.apply".into(), title: crate::nls::localize("Apply Refactoring").into_owned(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(Preview::has_checked_changes), checked: false, alt: None },
+                    MenuAction::Command { id: "refactorPreview.discard".into(), title: crate::nls::localize("Discard Refactoring").into_owned(), enabled: true, checked: false, alt: None },
+                    MenuAction::Command { id: "refactorPreview.toggleGrouping".into(), title: crate::nls::localize("Group Changes By Type").into_owned(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(|preview| preview.categories.len() > 1), checked: !workbench.refactor_preview_group_by_file(), alt: None },
                 ];
                 let context = workbench.key_context(window);
                 workbench.show_context_menu_actions(actions, &context, gpui::Bounds { origin: event.position, size: gpui::Size::default() }, Vec::new(), window, cx);

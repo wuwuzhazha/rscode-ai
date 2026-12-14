@@ -113,7 +113,7 @@ impl Workbench {
         let enabled = self.setting("workbench.localHistory.enabled") == json!(true);
         if enabled && !registered {
             self.register_exclude_source_command(LOCAL_HISTORY_SOURCE);
-            self.timeline.model.register(TimelineProvider { id: LOCAL_HISTORY_SOURCE.into(), label: "Local History".into(), schemes: vec!["*".into()] });
+            self.timeline.model.register(TimelineProvider { id: LOCAL_HISTORY_SOURCE.into(), label: crate::nls::localize("Local History").into_owned(), schemes: vec!["*".into()] });
         } else if !enabled && registered && !self.timeline.model.unregister(LOCAL_HISTORY_SOURCE) {
             self.commands.unregister(&format!("timeline.toggleExcludeSource:{LOCAL_HISTORY_SOURCE}"));
         }

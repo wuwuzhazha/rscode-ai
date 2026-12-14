@@ -71,8 +71,8 @@ impl Workbench {
             notification.primary.push(Action { id: format!("terminal.osc99.button.{index}"), label: label.clone(), run: Run::Reply(index as u64 + 1) });
         }
         notification.secondary = vec![
-            Action { id: "terminal.osc99.dismiss".into(), label: "Dismiss".into(), run: Run::Reply(DISMISS) },
-            Action { id: "terminal.osc99.disable".into(), label: "Disable Terminal Notifications".into(), run: Run::Reply(DISABLE) },
+            Action { id: "terminal.osc99.dismiss".into(), label: crate::nls::localize("Dismiss").into_owned(), run: Run::Reply(DISMISS) },
+            Action { id: "terminal.osc99.disable".into(), label: crate::nls::localize("Disable Terminal Notifications").into_owned(), run: Run::Reply(DISABLE) },
         ];
         let Some(key) = self.notify(notification) else { return };
         let (sender, receiver) = futures::channel::oneshot::channel();

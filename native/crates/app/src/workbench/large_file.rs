@@ -32,8 +32,8 @@ impl Workbench {
         let message = format!("{name}: tokenization, wrapping, folding, codelens, word highlighting and sticky scroll have been turned off for this large file in order to reduce memory usage and avoid freezing or crashing.");
         let mut notification = Notification::new(Severity::Info, message);
         notification.primary = vec![
-            Action { id: NEVER_SHOW_AGAIN_COMMAND.into(), label: "Don't Show Again".into(), run: Run::Command(NEVER_SHOW_AGAIN_COMMAND.into(), vec![json!(WARNER_ID)]) },
-            Action { id: FORCE_ENABLE_COMMAND.into(), label: "Forcefully Enable Features".into(), run: Run::Command(FORCE_ENABLE_COMMAND.into(), Vec::new()) },
+            Action { id: NEVER_SHOW_AGAIN_COMMAND.into(), label: crate::nls::localize("Don't Show Again").into_owned(), run: Run::Command(NEVER_SHOW_AGAIN_COMMAND.into(), vec![json!(WARNER_ID)]) },
+            Action { id: FORCE_ENABLE_COMMAND.into(), label: crate::nls::localize("Forcefully Enable Features").into_owned(), run: Run::Command(FORCE_ENABLE_COMMAND.into(), Vec::new()) },
         ];
         self.notify(notification);
     }

@@ -362,9 +362,9 @@ impl Workbench {
     }
 }
 
-/// The label `openDefaultKeybindingsFile` opens its resource with.
+/// The label `openDefaultKeybindingsFile` opens its resource with: preferencesService.ts `defaultKeybindings`.
 pub(super) fn editor_label(document: &TextDocument) -> Option<String> {
-    document.is("vscode", Path::new(DEFAULT_KEYBINDINGS)).then(|| "Default Keybindings".to_string())
+    document.is("vscode", Path::new(DEFAULT_KEYBINDINGS)).then(|| crate::nls::localize_key(Some("vs/workbench/services/preferences/browser/preferencesService#defaultKeybindings"), "Default Keybindings").into_owned())
 }
 
 /// `KeybindingIO.writeKeybindingItem` of a default keybinding; an item without a keybinding writes nothing.

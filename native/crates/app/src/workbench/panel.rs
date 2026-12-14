@@ -562,7 +562,7 @@ impl Workbench {
         let color = if active { self.color("activityBarTop.foreground") } else { self.color("activityBarTop.inactiveForeground") };
         let hover_color = if active { color } else { self.foreground_or("modernTab.hoverForeground") };
         let hover_group = SharedString::from(super::ACTIVITY_ITEM_GROUP);
-        let dragged = DraggedComposite { id, label: tab.title.into(), icon: Some(self.compact_activity_drag_icon(id)), foreground: color, background: self.color("sideBar.background") };
+        let dragged = DraggedComposite { id, label: crate::nls::localize(tab.title).into_owned().into(), icon: Some(self.compact_activity_drag_icon(id)), foreground: color, background: self.color("sideBar.background") };
         div()
             .id(id)
             .debug_selector(move || id.to_owned())
@@ -728,7 +728,7 @@ impl Workbench {
         let hover_group = SharedString::from(format!("panel-tab-{id}"));
         // tabs.css `text-transform: none !important` on panel tabs; only the uppercase setting changes them.
         let label = self.view_header_text(view.title, true);
-        let dragged = DraggedComposite { id, label: view.title.into(), icon: None, foreground, background: self.color(background) };
+        let dragged = DraggedComposite { id, label: crate::nls::localize(view.title).into_owned().into(), icon: None, foreground, background: self.color(background) };
         let status_badge = self.tab_status_badge(view).and_then(|content| {
             let foreground = self.foreground_or("activityBarBadge.foreground");
             // paneCompositePart.css: a progress badge's 16px circle around the 13px mask, an icon badge's 3px padding
@@ -852,11 +852,15 @@ impl Workbench {
             _ => None,
         };
         // compositeBarActions.ts `computeTitle`: the name with its keybinding, then " - " and the badge's description.
+        let name = crate::nls::localize(tab.title).into_owned();
         let content = match (command, self.tab_badge(tab)) {
-            (Some(command), None) => HoverContent::Action { title: tab.title, command },
-            (None, None) => HoverContent::Text(tab.title.to_string()),
+            (Some(command), None) => HoverContent::Action { title: name, command },
+            (None, None) => HoverContent::Text(name),
             (command, Some(badge)) => {
-                let title = command.map_or(tab.title.to_string(), |command| self.keybindings.resolver.append_keybinding(tab.title, command, &self.key_context(window)));
+                let title = match command {
+                    Some(command) => self.keybindings.resolver.append_keybinding(&name, command, &self.key_context(window)),
+                    None => name,
+                };
                 HoverContent::Text(format!("{title} - {}", badge.description))
             }
         };
@@ -964,7 +968,7 @@ impl Workbench {
             .items_center()
             .cursor_pointer()
             .child(self.icon("ellipsis", 22., 16., foreground))
-            .child(self.action_hover("Additional Views", OVERFLOW_ITEM, HoverOptions::instant()))
+            .child(self.action_hover(crate::nls::localize("Additional Views").into_owned(), OVERFLOW_ITEM, HoverOptions::instant()))
             .child(super::output_view::bounds_tracker(bounds.clone()))
             .on_mouse_down(MouseButton::Left, cx.listener({
                 let (actions, bounds) = (actions.clone(), bounds.clone());
@@ -990,7 +994,7 @@ impl Workbench {
             .justify_center()
             .text_color(self.foreground_or("foreground"))
             .when(drop_feedback, |message| message.bg(self.color("editorGroup.dropBackground")))
-            .child("Drag a view here to display.")
+            .child(crate::nls::localize("Drag a view here to display.").into_owned())
     }
 }
 
@@ -1036,9 +1040,10 @@ impl Workbench {
 
 /// compositeBarActions.ts `getActions`: a tab's name with its number badge, "{0} ({1})".
 fn panel_tab_label(view: &CompositeTab, workbench: &Workbench) -> String {
+    let title = crate::nls::localize(view.title);
     match workbench.tab_badge(view) {
-        Some(badge) => format!("{} ({})", view.title, badge.number),
-        None => view.title.to_string(),
+        Some(badge) => format!("{title} ({})", badge.number),
+        None => title.into_owned(),
     }
 }
 
@@ -1177,7 +1182,7 @@ mod tests {
             }
             result.mark_complete(1);
             workbench.testing.results.insert(0, result);
-            workbench.testing.controllers.insert("port".into(), crate::workbench::testing_service::Controller { label: "Port".into(), capabilities: 0 });
+            workbench.testing.controllers.insert("port".into(), crate::workbench::testing_service::Controller { label: crate::nls::localize("Port").into_owned(), capabilities: 0 });
             workbench.move_view_container(crate::workbench::extensions_view::VIEWLET_ID, Part::Panel, window, cx);
             workbench.move_view_container(crate::workbench::view_locations::TESTING_CONTAINER, Part::Panel, window, cx);
         });

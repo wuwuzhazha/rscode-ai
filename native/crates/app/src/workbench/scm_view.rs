@@ -848,7 +848,7 @@ impl Workbench {
                 self.scrollable("scm-list", None, div().id("scm-list").debug_selector(|| "scm-list".into()).group(group).track_focus(&self.scm.list_focus).children(rows), cx).flex_1().into_any_element()
             }
         };
-        ViewPane { id: SCM_CHANGES_VIEW, title: "Changes".into(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions, body }
+        ViewPane { id: SCM_CHANGES_VIEW, title: crate::nls::localize("Changes").into_owned(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions, body }
     }
 
     /// A repository's input, action button (`scm.showActionButton`) and groups; the groups show when some has
@@ -1004,7 +1004,7 @@ impl Workbench {
                         cx.stop_propagation();
                         workbench.show_context_menu_actions(secondary.clone(), &context, Bounds::new(event.position, Default::default()), args.clone(), window, cx);
                     }))
-                    .child(self.hover_target(gpui::SharedString::from(format!("scm-repository-more-hover-{menu:?}-{handle}")), HoverContent::Text("More Actions...".into()), HoverOptions::action_item())),
+                    .child(self.hover_target(gpui::SharedString::from(format!("scm-repository-more-hover-{menu:?}-{handle}")), HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::action_item())),
             );
         }
         let count = provider.count();

@@ -694,9 +694,9 @@ impl Workbench {
                 container: MARKERS_CONTAINER_ID,
                 input: InputId::ProblemsFilter,
                 focused: self.problems.filter_focus.is_focused(window),
-                placeholder: FILTER_PLACEHOLDER,
+                placeholder: crate::nls::localize(FILTER_PLACEHOLDER).into_owned(),
                 more_filters_checked: self.problems.more_filters(),
-                badge: (total != shown && total != 0).then(|| format!("Showing {shown} of {total}")),
+                badge: (total != shown && total != 0).then(|| crate::nls::localize_format(Some("vs/workbench/contrib/markers/browser/markersView#problems filtered"), "Showing {0} of {1}", &[shown.to_string(), total.to_string()])),
                 menu_bounds: self.problems.menu_bounds.clone(),
                 show_menu: Some(Workbench::show_problems_filter_menu),
             },
@@ -816,7 +816,7 @@ impl Workbench {
         };
         if !filtered_out {
             // A block, so the text wraps in a narrow view as the reference's does.
-            let text = if self.problems.active_file { "No problems have been detected in the current file." } else { "No problems have been detected in the workspace." };
+            let text = if self.problems.active_file { crate::nls::localize("No problems have been detected in the current file.") } else { crate::nls::localize("No problems have been detected in the workspace.") };
             return message.child(text);
         }
         let message = message.flex().flex_wrap();
@@ -825,9 +825,9 @@ impl Workbench {
             .ml(px(4.))
             .cursor_pointer()
             .underline()
-            .child("Clear Filters")
+            .child(crate::nls::localize("Clear Filters").into_owned())
             .on_click(cx.listener(|workbench, _, window, cx| workbench.clear_problems_filters(window, cx)));
-        message.child("No results found with provided filter criteria.").child(link).child(".")
+        message.child(crate::nls::localize("No results found with provided filter criteria.").into_owned()).child(link).child(".")
     }
 
     /// `clearFilters`: the text, the excluded files and every severity back to their defaults.

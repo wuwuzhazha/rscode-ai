@@ -10,6 +10,12 @@ use super::Workbench;
 use super::actions::{file_names_message, save_confirm_text};
 use crate::commands::Outcome;
 use crate::dialog;
+
+/// A dialog button's label: the pack's text for the reference call, its mnemonic marker dropped as the native
+/// dialog draws it; with no pack, the English text.
+fn button_label(key: &str, english: &str) -> String {
+    crate::nls::localize_key(Some(key), english).replace("&&", "")
+}
 use crate::windows_state::{self, LastClosedWindow, NextExactRestore, WindowState};
 
 /// `ShutdownReason`.
@@ -165,8 +171,14 @@ impl Workbench {
             return receiver;
         }
         let (message, detail) = save_confirm_text(names);
-        let save = if names.len() > 1 { "Save All" } else { "Save" };
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &[save, "Don't Save", "Cancel"], None, cx);
+        let save = if names.len() > 1 {
+            button_label("vs/workbench/services/dialogs/browser/abstractFileDialogService#saveAll", "Save All")
+        } else {
+            button_label("vs/workbench/services/dialogs/browser/abstractFileDialogService#save", "Save")
+        };
+        let dont_save = button_label("vs/workbench/services/dialogs/browser/abstractFileDialogService#dontSave", "Don't Save");
+        let cancel = button_label("rscode/i18n#cancel", "Cancel");
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &[&save, &dont_save, &cancel], None, cx);
         cx.background_executor()
             .spawn(async move {
                 let result = match answer.await {
@@ -257,7 +269,11 @@ async fn confirm_before_close(workbench: &WeakEntity<Workbench>, keyboard: bool,
         if !asks_before_close(&workbench.setting("window.confirmBeforeClose"), keyboard) {
             return None;
         }
-        Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, "Are you sure you want to close the window?", None, &["Close Window", "Cancel"], Some("Do not ask me again"), cx))
+        let message = crate::nls::localize_key(Some("vs/workbench/browser/window#closeWindowMessage"), "Are you sure you want to close the window?").into_owned();
+        let close_window = button_label("vs/workbench/electron-browser/actions/windowActions#closeWindow", "Close Window");
+        let cancel = button_label("rscode/i18n#cancel", "Cancel");
+        let do_not_ask = button_label("rscode/i18n#dontAskAgain", "Do not ask me again");
+        Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &[&close_window, &cancel], Some(&do_not_ask), cx))
     });
     let Ok(Some(answer)) = asked else { return true };
     let Ok((button, checked)) = answer.await else { return false };
@@ -273,7 +289,10 @@ async fn confirm_before_quit(workbench: &WeakEntity<Workbench>, keyboard: bool, 
         if !asks_before_close(&workbench.setting("window.confirmBeforeClose"), keyboard) {
             return None;
         }
-        Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, "Are you sure you want to quit?", None, &["Quit", "Cancel"], None, cx))
+        let message = crate::nls::localize_key(Some("vs/platform/menubar/electron-main/menubar#quitMessageMac"), "Are you sure you want to quit?").into_owned();
+        let quit = button_label("rscode/i18n#quit", "Quit");
+        let cancel = button_label("rscode/i18n#cancel", "Cancel");
+        Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &[&quit, &cancel], None, cx))
     });
     let Ok(Some(answer)) = asked else { return true };
     matches!(answer.await, Ok((0, _)))
@@ -319,9 +338,9 @@ async fn backup_tracker_before_shutdown(workbench: &WeakEntity<Workbench>, reaso
 /// `showErrorDialog` after a failed backup: OK vetoes, "Quit Anyway" (or Close, Reload) goes on.
 async fn backup_failed(workbench: &WeakEntity<Workbench>, reason: ShutdownReason, cx: &mut AsyncWindowContext) -> bool {
     let force = match reason {
-        ShutdownReason::Close | ShutdownReason::Load => "Close Anyway",
-        ShutdownReason::Quit => "Quit Anyway",
-        ShutdownReason::Reload => "Reload Anyway",
+        ShutdownReason::Close | ShutdownReason::Load => button_label("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#shutdownForceClose", "Close Anyway"),
+        ShutdownReason::Quit => button_label("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#shutdownForceQuit", "Quit Anyway"),
+        ShutdownReason::Reload => button_label("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#shutdownForceReload", "Reload Anyway"),
     };
     let answer = workbench.update_in(cx, |workbench, window, cx| {
         // Extension development never blocks a shutdown on backups.
@@ -329,9 +348,11 @@ async fn backup_failed(workbench: &WeakEntity<Workbench>, reason: ShutdownReason
             return None;
         }
         let names = workbench.modified_working_copy_names();
-        let advice = "Try saving or reverting the editors with unsaved changes first and then try again.";
+        let advice = crate::nls::localize_key(Some("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#backupErrorDetails"), "Try saving or reverting the editors with unsaved changes first and then try again.");
         let detail = format!("{}\n{advice}", file_names_message(&names));
-        Some(dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "The following editors with unsaved changes could not be saved to the backup location.", Some(&detail), &["OK", force], None, cx))
+        let message = crate::nls::localize_key(Some("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#backupTrackerBackupFailed"), "The following editors with unsaved changes could not be saved to the backup location.").into_owned();
+        let ok = button_label("vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker#ok", "OK");
+        Some(dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &message, Some(&detail), &[&ok, &force], None, cx))
     });
     let Ok(Some(answer)) = answer else { return false };
     !matches!(answer.await, Ok((1, _)))

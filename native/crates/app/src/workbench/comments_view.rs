@@ -297,9 +297,9 @@ impl Workbench {
                 container: COMMENTS_VIEW_ID,
                 input: InputId::CommentsFilter,
                 focused: view.filter_focus.is_focused(window),
-                placeholder: "Filter (e.g. text, author)",
+                placeholder: crate::nls::localize("Filter (e.g. text, author)").into_owned(),
                 more_filters_checked: !view.filters.show_resolved || !view.filters.show_unresolved,
-                badge: (total != shown && total != 0).then(|| format!("Showing {shown} of {total}")),
+                badge: (total != shown && total != 0).then(|| crate::nls::localize_format(Some("vs/workbench/contrib/comments/browser/commentsView#showing filtered results"), "Showing {0} of {1}", &[shown.to_string(), total.to_string()])),
                 menu_bounds: view.menu_bounds.clone(),
                 show_menu: Some(Workbench::show_comments_filter_menu),
             },
@@ -316,7 +316,7 @@ impl Workbench {
             item("toggleUnResolvedComments", "Show Unresolved", view.filters.show_unresolved),
             item("toggleResolvedComments", "Show Resolved", view.filters.show_resolved),
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Sort By".into(), actions: sort, checked: false },
+            MenuAction::Submenu { title: crate::nls::localize("Sort By").into_owned(), actions: sort, checked: false },
         ];
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
@@ -583,7 +583,7 @@ impl Workbench {
     fn comments_view_thread_menus(&self) -> Vec<MenuItem> {
         let mut items: Vec<MenuItem> = self.menus.iter().filter(|item| item.menu == MenuId::CommentsViewThreadActions).cloned().collect();
         let reply = Entry::Command { id: "comments.reply".into(), precondition: Expr::deserialize("canReply == true"), toggled: None, alt: None };
-        items.push(MenuItem { menu: MenuId::CommentsViewThreadActions, entry: reply, title: "Reply".into(), group: String::new(), order: 100., when: None });
+        items.push(MenuItem { menu: MenuId::CommentsViewThreadActions, entry: reply, title: crate::nls::localize("Reply").into_owned(), group: String::new(), order: 100., when: None });
         items
     }
 
@@ -705,7 +705,7 @@ mod tests {
         let range = json!({ "startLineNumber": 2, "startColumn": 1, "endLineNumber": 2, "endColumn": 4 });
         let comment = json!({ "uniqueIdInThread": 1, "body": "Looks good", "userName": "Ann" });
         let menu = |cx: &mut gpui::VisualTestContext| workbench.update_in(cx, |workbench, window, _| workbench.comments_thread_menu_actions(1, 7, window).0);
-        let reply = |enabled| vec![MenuAction::Command { id: "comments.reply".into(), title: "Reply".into(), enabled, checked: false, alt: None }];
+        let reply = |enabled| vec![MenuAction::Command { id: "comments.reply".into(), title: crate::nls::localize("Reply").into_owned(), enabled, checked: false, alt: None }];
         workbench.update_in(cx, |workbench, window, cx| {
             drop(workbench.handle_comments_request("$registerCommentController", &[json!(1), json!("review"), json!("Review"), json!("test.ext")], window, cx));
             drop(workbench.handle_comments_request("$createCommentThread", &[json!(1), json!(7), json!("t"), resource.clone(), range, json!([comment]), json!({ "value": "test.ext" }), json!(false)], window, cx));

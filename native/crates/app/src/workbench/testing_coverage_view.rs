@@ -229,7 +229,7 @@ impl Workbench {
     fn pick_coverage_test(&mut self, tests: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((result, _, _)) = self.selected_coverage() else { return };
         let common_prefix = common_prefix_length(&tests);
-        let mut entries = vec![Entry::Item(Item { handle: 0, label: "Entire run".into(), ..Item::default() }), Entry::Separator(None)];
+        let mut entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::localize("Entire run").into_owned(), ..Item::default() }), Entry::Separator(None)];
         for (index, test) in tests.iter().enumerate() {
             let (label, description) = label_for_item(result, test, common_prefix);
             entries.push(Entry::Item(Item { handle: index as i64 + 1, label, description, ..Item::default() }));
@@ -406,7 +406,7 @@ impl Workbench {
             }
             body = body.child(self.coverage_row(row, cx));
         }
-        super::view_panes::ViewPane { id: TEST_COVERAGE_VIEW, title: "Test Coverage".into(), description: None, actions: Some(actions.into_any_element()), draws_more: false, show_actions: false, body: body.into_any_element() }
+        super::view_panes::ViewPane { id: TEST_COVERAGE_VIEW, title: crate::nls::localize("Test Coverage").into_owned(), description: None, actions: Some(actions.into_any_element()), draws_more: false, show_actions: false, body: body.into_any_element() }
     }
 
     /// `FileCoverageRenderer` (twistie, resource label, `ManagedTestCoverageBars`), `DeclarationCoverageRenderer` or

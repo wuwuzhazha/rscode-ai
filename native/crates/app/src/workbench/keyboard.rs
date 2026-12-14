@@ -446,8 +446,8 @@ impl Workbench {
     pub(super) fn chord_status(&self) -> Option<String> {
         match self.keybindings.chords.len() {
             0 => None,
-            1 => Some(format!("({}) was pressed. Waiting for second key of chord...", self.chord_labels())),
-            _ => Some(format!("({}) was pressed. Waiting for next key of chord...", self.chord_labels())),
+            1 => Some(crate::nls::localize_format(Some("vs/platform/keybinding/common/abstractKeybindingService#first.chord"), "({0}) was pressed. Waiting for second key of chord...", &[self.chord_labels().to_string()])),
+            _ => Some(crate::nls::localize_format(Some("vs/platform/keybinding/common/abstractKeybindingService#next.chord"), "({0}) was pressed. Waiting for next key of chord...", &[self.chord_labels().to_string()])),
         }
     }
 

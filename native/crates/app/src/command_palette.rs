@@ -35,7 +35,7 @@ pub struct CommandPick {
 
 #[derive(Debug, PartialEq)]
 pub enum PaletteEntry {
-    Separator(&'static str),
+    Separator(String),
     Pick(Pick),
 }
 
@@ -164,15 +164,15 @@ pub fn command_picks(commands: &[CommandPick], filter: &str, history: &CommandsH
     for (index, candidate) in candidates.iter().enumerate() {
         let recently_used = history.peek(&candidate.command.id).is_some();
         if index == 0 && recently_used {
-            entries.push(PaletteEntry::Separator("recently used"));
+            entries.push(PaletteEntry::Separator(crate::nls::localize("recently used").into_owned()));
             add_other_separator = true;
         }
         if add_suggested_separator && candidate.tf_idf_score.is_some() {
-            entries.push(PaletteEntry::Separator("similar commands"));
+            entries.push(PaletteEntry::Separator(crate::nls::localize("similar commands").into_owned()));
             add_suggested_separator = false;
         }
         if add_other_separator && candidate.tf_idf_score.is_none() && !recently_used {
-            entries.push(PaletteEntry::Separator("other commands"));
+            entries.push(PaletteEntry::Separator(crate::nls::localize("other commands").into_owned()));
             add_other_separator = false;
         }
         let label = &candidate.command.label;
@@ -263,7 +263,7 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
     // update.contribution.ts `ShowReleaseNotesAction` (f1), registered only with product.json `releaseNotesUrl`, which the reference has not.
     if crate::product::get("releaseNotesUrl").is_string() {
         let category = Some(crate::product::name_short().to_owned());
-        items.push(MenuItem { id: "update.showCurrentReleaseNotes".into(), title: "Show Release Notes".into(), category, description: None, when: None, precondition: None, source: None });
+        items.push(MenuItem { id: "update.showCurrentReleaseNotes".into(), title: crate::nls::localize("Show Release Notes").into_owned(), category, description: None, when: None, precondition: None, source: None });
     }
     items.push(MenuItem { id: crate::workbench::manage_stores::MANAGE_STORES.into(), title: "Manage Stores...".into(), category: Some("Extensions".into()), description: None, when: None, precondition: None, source: None });
     // terminal.clipboard.contribution.ts `terminalAvailableWhenClause`, the precondition and so the f1 item's `when`.
@@ -537,7 +537,7 @@ pub fn editor_action_picks(context: &dyn Context) -> Vec<CommandPick> {
     let mut picks = Vec::new();
     for (id, label, precondition) in EDITOR_ACTIONS {
         if precondition.and_then(Expr::deserialize).is_none_or(|expr| expr.evaluate(context)) {
-            picks.push(CommandPick { id: id.to_string(), label: label.to_string(), category: None, description: None });
+            picks.push(CommandPick { id: id.to_string(), label: crate::nls::localize(label).into_owned(), category: None, description: None });
         }
     }
     picks

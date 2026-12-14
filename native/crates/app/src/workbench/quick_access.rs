@@ -154,7 +154,8 @@ impl Provider {
     fn placeholder(self) -> Option<String> {
         match self {
             Provider::Commands => Some("Type the name of a command to run.".into()),
-            Provider::Files => Some(quick_open::PLACEHOLDER.into()),
+            // anythingQuickAccessPlaceholder: the ':' and '@' prefixes are the template's `{0}` and `{1}`.
+            Provider::Files => Some(crate::nls::localize_format(Some("vs/workbench/contrib/search/browser/searchQuickAccess.contribution#anythingQuickAccessPlaceholder"), quick_open::PLACEHOLDER_TEMPLATE, &[":".into(), "@".into()])),
             Provider::GotoLine | Provider::GotoOffset => Some(goto_line::PLACEHOLDER.into()),
             Provider::Help => Some("Type '?' to get help on the actions you can take from here.".into()),
             Provider::Terminal => Some(terminal_quick_access::PLACEHOLDER.into()),
@@ -437,7 +438,7 @@ impl Workbench {
             accepts.push(Accept::Command { id: pick.id, label: pick.label });
         }
         if accepts.is_empty() && !filter.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching commands".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::localize("No matching commands").into_owned(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         (entries, accepts)

@@ -308,19 +308,21 @@ fn match_to_search_result_format(found: &Match, longest_line_number: usize) -> V
 
 /// `SearchEditorInput.getName`: the backing file's name, else the query cut to 12 characters.
 pub fn search_editor_name(backing_file: Option<&Path>, query: &str) -> String {
+    // searchEditorInput.ts `searchTitle.withQuery`.
+    let with_query = |text: &str| crate::nls::localize_format(Some("vs/workbench/contrib/searchEditor/browser/searchEditorInput#searchTitle.withQuery"), "Search: {0}", &[text.to_owned()]);
     if let Some(file) = backing_file {
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        return format!("Search: {}", name.strip_suffix(SEARCH_EDITOR_EXT).unwrap_or(&name));
+        return with_query(name.strip_suffix(SEARCH_EDITOR_EXT).unwrap_or(&name));
     }
     let query = query.trim();
     if query.is_empty() {
-        return "Search".to_string();
+        return crate::nls::localize_key(Some("vs/workbench/contrib/searchEditor/browser/searchEditorInput#searchTitle"), "Search").into_owned();
     }
     let trimmed = match query.chars().count() < 12 {
         true => query.to_string(),
         false => format!("{}...", query.chars().take(9).collect::<String>()),
     };
-    format!("Search: {trimmed}")
+    with_query(&trimmed)
 }
 
 /// `suggestFileName`: the query with every run of characters other than `\w`, space, `-` and `_` as `_`.

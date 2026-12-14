@@ -513,9 +513,9 @@ fn choose_opener(valid: &[ValidOpener]) -> Choice<'_> {
 async fn prompt_for_opener(workbench: &WeakEntity<Workbench>, openers: &[ValidOpener], context: &OpenContext<'_>, cx: &mut AsyncWindowContext) -> bool {
     let mut items: Vec<Entry> = openers.iter().enumerate().map(|(handle, valid)| Entry::Item(Item { handle: handle as i64, label: valid.opener.label.clone(), ..Item::default() })).collect();
     let default_handle = openers.len() as i64;
-    items.push(Entry::Item(Item { handle: default_handle, label: "Open in Default Browser".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: default_handle, label: crate::nls::localize("Open in Default Browser").into_owned(), ..Item::default() }));
     items.push(Entry::Separator(None));
-    items.push(Entry::Item(Item { handle: default_handle + 1, label: "Configure default opener...".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: default_handle + 1, label: crate::nls::localize("Configure default opener...").into_owned(), ..Item::default() }));
     let mut input = QuickInput::new(0, Kind::QuickPick);
     input.placeholder = Some(format!("How would you like to open: {}", Uri::parse(context.href).map(|uri| uri.to_string(false)).unwrap_or_else(|_| context.href.to_owned())));
     input.set_items(items);

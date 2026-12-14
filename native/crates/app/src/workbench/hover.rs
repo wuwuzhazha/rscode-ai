@@ -53,9 +53,9 @@ pub enum HoverPosition {
 pub enum HoverContent {
     Text(String),
     /// An action's tooltip: its title and the keybinding of its command, looked up when the hover shows.
-    Action { title: &'static str, command: &'static str },
+    Action { title: String, command: &'static str },
     /// An activity bar item's tooltip: `Action`, then its badges' descriptions (`Workbench::composite_title`).
-    Composite { title: &'static str, container: &'static str },
+    Composite { title: String, container: &'static str },
     /// editorTabsControl.ts `getHoverTitle` of a preview editor: the title, then "(_preview_ $(gear))".
     Preview(String),
     /// An `IMarkdownString` tooltip: `value`, with `isTrusted` and `supportThemeIcons`; or an array of them, each
@@ -308,13 +308,13 @@ impl Workbench {
     }
 
     /// An action view item's hover: its title, and its keybinding when it has one.
-    pub(super) fn action_hover(&self, title: &'static str, command: &'static str, options: HoverOptions) -> impl IntoElement {
-        self.hover_target(command, HoverContent::Action { title, command }, options)
+    pub(super) fn action_hover(&self, title: impl Into<String>, command: &'static str, options: HoverOptions) -> impl IntoElement {
+        self.hover_target(command, HoverContent::Action { title: title.into(), command }, options)
     }
 
     /// `action_hover` placed against the bounds `placed_at` holds.
-    pub(super) fn action_hover_placed_at(&self, title: &'static str, command: &'static str, options: HoverOptions, placed_at: Rc<Cell<Option<Bounds<Pixels>>>>) -> impl IntoElement {
-        self.hover_target_placed_at(command, HoverContent::Action { title, command }, options, Some(placed_at))
+    pub(super) fn action_hover_placed_at(&self, title: impl Into<String>, command: &'static str, options: HoverOptions, placed_at: Rc<Cell<Option<Bounds<Pixels>>>>) -> impl IntoElement {
+        self.hover_target_placed_at(command, HoverContent::Action { title: title.into(), command }, options, Some(placed_at))
     }
 
     fn hover_mouse_moved(&mut self, target: &HoverTarget, hovered: bool, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -605,7 +605,12 @@ impl Workbench {
         match content {
             HoverContent::Text(text) | HoverContent::Preview(text) | HoverContent::Policy(text) => text.clone(),
             HoverContent::Markdown(markdown) => markdown_value(markdown),
-            HoverContent::Action { title, command } => self.keybindings.resolver.append_keybinding(title, command, &self.key_context(window)),
+            HoverContent::Action { title, command } => {
+                // commandPalette.ts `getActionLabel`: the action's title (already localized by callers that pass
+                // `localize(...)`, else the pack's text of the English here), then its keybinding.
+                let title = crate::nls::localize(title);
+                self.keybindings.resolver.append_keybinding(&title, command, &self.key_context(window))
+            }
             HoverContent::Composite { title, container } => self.composite_title(title, container, window),
             HoverContent::LanguageStatus => self.language_status_hover_text(),
             HoverContent::Update => "Update".into(),

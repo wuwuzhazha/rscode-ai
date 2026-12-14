@@ -595,13 +595,14 @@ pub fn built_in(app_root: &Path) -> Vec<Walkthrough> {
         .enumerate()
         .map(|(index, walkthrough)| Walkthrough {
             id: walkthrough.id.into(),
-            title: branded(walkthrough.title),
-            description: branded(walkthrough.description),
+            // gettingStartedContent.ts `localize`s the built-ins' texts: the pack's text, then branding.
+            title: branded(&crate::nls::localize(walkthrough.title)),
+            description: branded(&crate::nls::localize(walkthrough.description)),
             is_featured: walkthrough.is_featured,
             next: walkthrough.next.map(Into::into),
             icon: Icon::Codicon(walkthrough.icon),
             when: walkthrough.when.map(Into::into),
-            page_title: branded(walkthrough.page_title),
+            page_title: branded(&crate::nls::localize(walkthrough.page_title)),
             order: count - index,
             source: BUILT_IN_SOURCE.into(),
             steps: walkthrough.steps.iter().map(|step| built_in_step(step, &media_root)).collect(),
@@ -618,8 +619,9 @@ fn built_in_step(step: &BuiltInStep, media_root: &Path) -> Step {
     };
     Step {
         id: step.id.into(),
-        title: branded(step.title),
-        description: parse_description(&branded(step.description)),
+        // gettingStartedContent.ts `localize`s every title and description: the pack's text, then branding.
+        title: branded(&crate::nls::localize(step.title)),
+        description: parse_description(&branded(&crate::nls::localize(step.description))),
         when: step.when.map(Into::into),
         completion_events: step.completion_events.iter().map(|event| event.to_string()).collect(),
         media,
@@ -755,7 +757,7 @@ mod tests {
 
     #[test]
     fn parses_linked_text() {
-        assert_eq!(parse_linked_text("[Open](command:a.b?%5B1%5D)"), vec![Node::Link { label: "Open".into(), href: "command:a.b?%5B1%5D".into(), title: None }]);
+        assert_eq!(parse_linked_text("[Open](command:a.b?%5B1%5D)"), vec![Node::Link { label: crate::nls::localize("Open").into_owned(), href: "command:a.b?%5B1%5D".into(), title: None }]);
         assert_eq!(
             parse_linked_text("a [x](https://e.com \"T\") b [y](ftp://no)"),
             vec![Node::Text("a ".into()), Node::Link { label: "x".into(), href: "https://e.com".into(), title: Some("T".into()) }, Node::Text(" b [y](ftp://no)".into())]

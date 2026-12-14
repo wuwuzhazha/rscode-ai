@@ -29,6 +29,25 @@ const CONFIGURE_TRUST_COMMAND_ID: &str = "workbench.trust.configure";
 const LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID: &str = "workbench.extensions.action.listWorkspaceUnsupportedExtensions";
 const LEARN_MORE_URL: &str = "https://aka.ms/vscode-workspace-trust";
 
+/// A workspace.contribution.ts message in its English form, translated and without its `&&` mnemonic.
+fn trust_text(key: &str, english: &str) -> String {
+    crate::nls::localize_key(Some(&format!("vs/workbench/contrib/workspace/browser/workspace.contribution#{key}")), english).replace("&&", "")
+}
+
+/// A workspace.contribution.ts message with its `{n}` placeholders filled.
+fn trust_format(key: &str, english: &str, args: &[String]) -> String {
+    crate::nls::localize_format(Some(&format!("vs/workbench/contrib/workspace/browser/workspace.contribution#{key}")), english, args)
+}
+
+/// The suffix `getBannerItemMessages` and the untrusted status entry use for a target.
+fn target_suffix(target: &str) -> &'static str {
+    match target {
+        "window" => "Window",
+        "workspace" => "Workspace",
+        _ => "Folder",
+    }
+}
+
 impl Workbench {
     pub(super) fn register_workspace_trust_commands(&mut self) {
         self.commands.register(CONFIGURE_TRUST_COMMAND_ID, |workbench, _, window, cx| {
@@ -56,29 +75,47 @@ impl Workbench {
             return;
         }
         let folder = workspace.file.is_none();
-        let target = if folder { "folder" } else { "workspace" };
         let label = match &workspace.file {
             None => path_label(workspace.folders[0].fs_path(), None),
             Some(file) => format!("{} (Workspace)", path_label(&file.with_extension(""), None)),
         };
         // No productService.nameShort " Dev" suffix: the port names itself as a release build (port/notes.md Branding).
+        let name_short = crate::product::name_short();
         let details = vec![
-            format!("{} provides features that may automatically execute files in this {target}.", crate::product::name_short()),
-            "If you don't trust the authors of these files, we recommend to continue in restricted mode as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.".into(),
+            match folder {
+                true => trust_format("folderStartupTrustDetails", "{0} provides features that may automatically execute files in this folder.", &[name_short.to_owned()]),
+                false => trust_format("workspaceStartupTrustDetails", "{0} provides features that may automatically execute files in this workspace.", &[name_short.to_owned()]),
+            },
+            trust_text("startupTrustRequestLearnMore", "If you don't trust the authors of these files, we recommend to continue in restricted mode as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more."),
             format!("`{label}`"),
         ];
-        let checkbox = self.workspace_trust.parent_folder().and_then(|parent| parent.file_name()).map(|name| format!("Trust the authors of all files in the parent folder '{}'", name.to_string_lossy()));
+        let checkbox = self.workspace_trust.parent_folder().and_then(|parent| parent.file_name()).map(|name| trust_format("checkboxString", "Trust the authors of all files in the parent folder '{0}'", &[name.to_string_lossy().into_owned()]));
         let dialog = CustomDialog {
             icon: "shield",
-            message: format!("Do you trust the authors of the files in this {target}?"),
+            message: match folder {
+                true => trust_text("folderTrust", "Do you trust the authors of the files in this folder?"),
+                false => trust_text("workspaceTrust", "Do you trust the authors of the files in this workspace?"),
+            },
             detail: None,
             details,
             inputs: Vec::new(),
             checkbox,
             checkbox_checked: false,
             buttons: vec![
-                DialogButton { label: "Yes, I trust the authors".into(), detail: Some(format!("Trust {target} and enable all features")) },
-                DialogButton { label: "No, I don't trust the authors".into(), detail: Some(format!("Open {target} in restricted mode")) },
+                DialogButton {
+                    label: trust_text("trustOption", "&&Yes, I trust the authors"),
+                    detail: Some(match folder {
+                        true => trust_text("trustFolderOptionDescription", "Trust folder and enable all features"),
+                        false => trust_text("trustWorkspaceOptionDescription", "Trust workspace and enable all features"),
+                    }),
+                },
+                DialogButton {
+                    label: trust_text("dontTrustOption", "&&No, I don't trust the authors"),
+                    detail: Some(match folder {
+                        true => trust_text("dontTrustFolderOptionDescription", "Open folder in restricted mode"),
+                        false => trust_text("dontTrustWorkspaceOptionDescription", "Open workspace in restricted mode"),
+                    }),
+                },
             ],
             cancel: None,
         };
@@ -113,25 +150,25 @@ impl Workbench {
         }
         let workspace_language = self.workspace().is_none_or(|workspace| workspace.file.is_some());
         let (message, trust_label) = match workspace_language {
-            true => ("Do you trust the authors of the files in this workspace?", "Trust Workspace & Continue"),
-            false => ("Do you trust the authors of the files in this folder?", "Trust Folder & Continue"),
+            true => (trust_text("workspaceTrust", "Do you trust the authors of the files in this workspace?"), trust_text("grantWorkspaceTrustButton", "&&Trust Workspace & Continue")),
+            false => (trust_text("folderTrust", "Do you trust the authors of the files in this folder?"), trust_text("grantFolderTrustButton", "&&Trust Folder & Continue")),
         };
-        let details = options["message"].as_str().unwrap_or("A feature you are trying to use may be a security risk if you do not trust the source of the files or folders you currently have open.");
+        let details = options["message"].as_str().map(str::to_owned).unwrap_or_else(|| trust_text("immediateTrustRequestMessage", "A feature you are trying to use may be a security risk if you do not trust the source of the files or folders you currently have open."));
         let dialog = CustomDialog {
             icon: "shield",
             message: message.into(),
             detail: None,
             details: vec![
                 details.into(),
-                "If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.".into(),
+                trust_text("immediateTrustRequestLearnMore", "If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more."),
             ],
             inputs: Vec::new(),
             checkbox: None,
             checkbox_checked: false,
             buttons: vec![
                 DialogButton { label: trust_label.into(), detail: None },
-                DialogButton { label: "Manage".into(), detail: None },
-                DialogButton { label: "Cancel".into(), detail: None },
+                DialogButton { label: trust_text("manageWorkspaceTrustButton", "&&Manage").into(), detail: None },
+                DialogButton { label: trust_text("cancelWorkspaceTrustButton", "Cancel").into(), detail: None },
             ],
             cancel: Some(2),
         };
@@ -259,8 +296,8 @@ impl Workbench {
             entry_id: "status.workspaceTrust".into(),
             extension_id: None,
             id: "status.workspaceTrust".into(),
-            name: "Workspace Trust".into(),
-            text: "$(shield) Restricted Mode".into(),
+            name: trust_text("status.WorkspaceTrust", "Workspace Trust"),
+            text: format!("$(shield) {}", trust_text("untrusted", "Restricted Mode")),
             tooltip: None,
             command: Some(json!(MANAGE_TRUST_COMMAND_ID)),
             color: None,
@@ -271,8 +308,16 @@ impl Workbench {
             secondary: 0,
             show_progress: false,
         };
-        let tooltip = format!(
-            "Running in Restricted Mode\n\nSome [features are disabled](command:{LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID}) because this [{target} is not trusted](command:{MANAGE_TRUST_COMMAND_ID})."
+        // `getRestrictedModeStatusbarEntry`'s tooltip: a link to the disabled features and one to the trust editor.
+        let tooltip_key = match target {
+            "window" => "status.tooltipUntrustedWindow2",
+            "workspace" => "status.tooltipUntrustedWorkspace2",
+            _ => "status.tooltipUntrustedFolder2",
+        };
+        let tooltip = trust_format(
+            tooltip_key,
+            "Running in Restricted Mode\n\nSome [features are disabled]({0}) because this [{1} is not trusted]({2}).",
+            &[format!("command:{LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID}"), target.to_owned(), format!("command:{MANAGE_TRUST_COMMAND_ID}")],
         );
         // Drawn first on the left: `first-visible-item`.
         let item = self.extension_status_item(&entry, true, foreground, cx);
@@ -290,11 +335,15 @@ impl Workbench {
         if setting == "never" || (setting == "untilDismissed" && dismissed) {
             return None;
         }
+        let suffix = target_suffix(self.trust_target());
         Some(BannerItem {
             id: "workbench.banner.restrictedMode",
             icon: "shield",
-            message: format!("Restricted Mode is intended for safe code browsing. Trust this {} to enable all features.", self.trust_target()),
-            actions: vec![("Manage", "command:workbench.trust.manage"), ("Learn More", LEARN_MORE_URL)],
+            message: trust_text(&format!("restrictedModeBannerMessage{suffix}"), "Restricted Mode is intended for safe code browsing."),
+            actions: vec![
+                (trust_text("restrictedModeBannerManage", "Manage"), "command:workbench.trust.manage"),
+                (trust_text("restrictedModeBannerLearnMore", "Learn More"), LEARN_MORE_URL),
+            ],
             on_close: Some(Workbench::close_restricted_mode_banner),
             priority: 0,
         })

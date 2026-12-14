@@ -720,7 +720,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|icon| icon.bg(self.color("toolbar.hoverBackground")))
             .on_click(cx.listener(move |workbench, _, window, cx| drop(workbench.execute_command(command, Vec::new(), window, cx))))
-            .child(self.hover_target(gpui::SharedString::from(format!("merge-action-{command}")), HoverContent::Action { title, command }, HoverOptions::mouse()))
+            .child(self.hover_target(gpui::SharedString::from(format!("merge-action-{command}")), HoverContent::Action { title: title.to_string(), command }, HoverOptions::mouse()))
     }
 
     /// The editor title's "More Actions..." of a merge editor: its `1_merge`, `2_merge` and `3_merge` items.
@@ -925,7 +925,7 @@ impl Workbench {
                 .when(open, |button| button.bg(self.color("toolbar.activeBackground")))
                 .cursor_pointer()
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
-                .child(self.hover_target("merge-result-more-hover", HoverContent::Text("More Actions...".into()), HoverOptions::mouse()))
+                .child(self.hover_target("merge-result-more-hover", HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::mouse()))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     workbench.show_dropdown_menu_actions(secondary.clone(), &context, bounds.get(), Vec::new(), window, cx);

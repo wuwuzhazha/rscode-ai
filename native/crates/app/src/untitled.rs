@@ -13,6 +13,17 @@ pub fn name(editor: &OpenEditor, from_content: bool) -> String {
     first_line_words.unwrap_or_else(|| editor.document().name())
 }
 
+/// The display form of an untitled resource name (`Untitled-1`): no pack message carries one, so under the
+/// Simplified Chinese pack the stem is translated and the number kept.
+pub fn display(name: &str) -> String {
+    if crate::nls::simplified_chinese() {
+        if let Some(rest) = name.strip_prefix("Untitled-") {
+            return format!("无标题-{rest}");
+        }
+    }
+    name.to_string()
+}
+
 /// `updateNameFromFirstLine`: the first 400 UTF-16 units, trimmed, whitespace runs as one space, no U+202E,
 /// cut at 40 units; `None` when that has no word.
 pub fn first_line_words(line: &str) -> Option<String> {

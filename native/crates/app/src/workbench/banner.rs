@@ -18,7 +18,7 @@ pub(super) struct BannerItem {
     pub id: &'static str,
     pub icon: &'static str,
     pub message: String,
-    pub actions: Vec<(&'static str, &'static str)>,
+    pub actions: Vec<(String, &'static str)>,
     pub on_close: Option<fn(&mut Workbench, &mut Context<Workbench>)>,
     pub priority: i32,
 }
@@ -144,16 +144,18 @@ impl Workbench {
         let focus_border = self.color("focusBorder");
         let focused = self.banner.focus.is_focused(window).then_some(self.banner.focused_action).flatten();
         let mut actions = div().flex_grow(1.).flex_shrink_0().flex().items_center().whitespace_nowrap();
-        for (index, (label, href)) in item.actions.iter().copied().enumerate() {
+        for (index, (label, href)) in item.actions.iter().enumerate() {
+            let label = label.clone();
+            let href = *href;
             actions = actions.child(
                 div()
-                    .id(label)
+                    .id(label.clone())
                     .ml(px(12.))
                     .p(px(3.))
                     .underline()
                     .cursor_pointer()
                     .when(focused == Some(index), |link| link.border_1().border_color(focus_border))
-                    .child(label)
+                    .child(label.clone())
                     .on_click(cx.listener(move |workbench, _, window, cx| workbench.open_notification_link(href, window, cx))),
             );
         }
@@ -167,7 +169,7 @@ impl Workbench {
             .when(focused == Some(item.actions.len()), |button| button.border_1().border_color(focus_border))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.close_banner(id, on_close, cx)))
-            .child(self.hover_target("banner.close", HoverContent::Text("Close Banner".into()), HoverOptions::mouse()));
+            .child(self.hover_target("banner.close", HoverContent::Text(crate::nls::localize("Close Banner").into_owned()), HoverOptions::mouse()));
         let action_hrefs: Vec<&'static str> = item.actions.iter().map(|(_, href)| *href).collect();
         Some(
             div()

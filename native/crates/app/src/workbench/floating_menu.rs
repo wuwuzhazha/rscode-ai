@@ -85,7 +85,7 @@ impl Workbench {
     pub(super) fn floating_menu_actions(&self, editor: &OpenEditor, window: &Window) -> Vec<FloatingAction> {
         let mut actions = Vec::new();
         if self.is_user_keybindings(editor) {
-            actions.push(FloatingAction { command: DEFINE_KEYBINDING_COMMAND.into(), title: "Define Keybinding".into(), enabled: true });
+            actions.push(FloatingAction { command: DEFINE_KEYBINDING_COMMAND.into(), title: crate::nls::localize("Define Keybinding").into_owned(), enabled: true });
         }
         // The editor draws this every frame; most windows have no EditorContent item to evaluate a context for.
         if !self.menus.iter().any(|item| item.menu == MenuId::EditorContent) {

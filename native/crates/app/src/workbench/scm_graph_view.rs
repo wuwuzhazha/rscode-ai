@@ -181,7 +181,7 @@ impl Workbench {
             .font_weight(gpui::FontWeight::NORMAL)
             .bg(self.color("badge.background"))
             .text_color(self.color("badge.foreground"))
-            .child("Outdated")
+            .child(crate::nls::localize("Outdated").into_owned())
             .child(self.hover_target("scm-graph-view-badge-hover", hover, HoverOptions::action_item()));
         Some(badge.into_any_element())
     }
@@ -335,7 +335,7 @@ impl Workbench {
         }
         let body = self.scrollable("scm-graph-list", Some(&graph.scroll), div().id("scm-graph-list").children(rows), cx).flex_1().into_any_element();
         // scmHistoryViewPane.ts `ViewPaneShowActions.WhenExpanded`: the actions show while the pane is expanded.
-        ViewPane { id: SCM_HISTORY_VIEW, title: "Graph".into(), description: None, actions: Some(self.scm_graph_title_actions(provider, window, cx).into_any_element()), draws_more: true, show_actions: true, body }
+        ViewPane { id: SCM_HISTORY_VIEW, title: crate::nls::localize("Graph").into_owned(), description: None, actions: Some(self.scm_graph_title_actions(provider, window, cx).into_any_element()), draws_more: true, show_actions: true, body }
     }
 
     /// `HistoryItemRenderer.renderElement`: the graph, the subject with the author as description, the badges.

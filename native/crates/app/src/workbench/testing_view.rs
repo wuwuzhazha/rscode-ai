@@ -374,7 +374,7 @@ impl Workbench {
         let mut body = div().id("testing-tree").debug_selector(|| "testing-tree".into()).track_focus(&self.testing_view.tree_focus).flex().flex_col();
         if !has_tests {
             // testing.contribution.ts `registerViewWelcomeContent` of the Test Explorer.
-            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).child("No tests have been found in this workspace yet."));
+            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).child(crate::nls::localize("No tests have been found in this workspace yet.").into_owned()));
             body = body.child(div().px(px(20.)).child(self.testing_button("Install Additional Test Extensions...", "testing.searchForTestExtension", cx)));
         } else {
             let mut rows = Vec::new();
@@ -388,13 +388,13 @@ impl Workbench {
         let filter = has_tests.then(|| self.testing_filter_box(window, cx));
         let summary = has_tests.then(|| self.result_summary()).flatten();
         let body = div().flex_1().min_h_0().flex().flex_col().children(filter).children(summary).child(self.scrollable("testing-tree", Some(&self.testing_view.scroll), body, cx).flex_1()).into_any_element();
-        super::view_panes::ViewPane { id: TESTING_VIEW, title: "Test Explorer".into(), description: None, actions: has_tests.then(|| actions.into_any_element()), draws_more: has_tests, show_actions: false, body }
+        super::view_panes::ViewPane { id: TESTING_VIEW, title: crate::nls::localize("Test Explorer").into_owned(), description: None, actions: has_tests.then(|| actions.into_any_element()), draws_more: has_tests, show_actions: false, body }
     }
 
     /// testingExplorerView.ts `ResultSummaryView` while no result exists: "No test results yet." in its 27px
     /// container (testing.css `.result-summary-container`).
     fn result_summary(&self) -> Option<Div> {
-        self.testing.results.is_empty().then(|| div().h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).child("No test results yet."))
+        self.testing.results.is_empty().then(|| div().h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).child(crate::nls::localize("No test results yet.").into_owned()))
     }
 
     /// The view title's "...": the `viewAs`, `sortBy` and `displayAction` groups of testExplorerActions.ts.
@@ -415,7 +415,7 @@ impl Workbench {
                     workbench.show_testing_more_menu(event.position(), window, cx);
                 }
             }))
-            .child(self.hover_target("testing-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::action_item()))
+            .child(self.hover_target("testing-more-hover", super::hover::HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), super::hover::HoverOptions::action_item()))
     }
 
     pub(super) fn show_testing_more_menu(&mut self, position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {

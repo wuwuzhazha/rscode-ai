@@ -614,8 +614,8 @@ impl Workbench {
             .line_height(px(item_height))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match state {
-            State::Loading => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child("Loading...")),
-            State::Empty => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child("No suggestions.")),
+            State::Loading => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child(crate::nls::localize("Loading...").into_owned())),
+            State::Empty => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child(crate::nls::localize("No suggestions.").into_owned())),
             _ => {}
         }
         widget = widget.child(self.terminal_suggest_rows(height - status_height - 2., item_height, cx));

@@ -172,22 +172,148 @@ fn parse_setting(key: &str, property: &Property, target: Target) -> Option<Setti
         enum_values = items["enum"].as_array().cloned();
         enum_descriptions = enum_descriptions_of(items);
     }
+    // The registry carries the messages of the `localize` calls that registered them; the pack's text turns them into
+    // the display language. A string with no call stays as it is.
+    let localize = |text: &str| localize_setting_text_for(key, text);
+    // A multi-paragraph contributed description is one message: translate it whole first, then split it, and fall
+    // back to line by line (the pack often translates one line at a time).
+    let localized_description = localize(description);
+    let description_lines: Vec<String> = if localized_description == description {
+        description.split('\n').map(localize).collect()
+    } else {
+        localized_description.split('\n').map(str::to_string).collect()
+    };
     Some(Setting {
         key: key.to_string(),
         value: property.default.clone(),
-        description: description.split('\n').map(str::to_string).collect(),
+        description: description_lines,
         description_is_markdown: text("markdownDescription").is_some(),
         schema: (**schema).clone(),
         scope: Some(property.scope),
         restricted: property.restricted,
         extension_id: property.source.clone(),
-        deprecation_message: text("markdownDeprecationMessage").or(text("deprecationMessage")).map(str::to_string),
+        deprecation_message: text("markdownDeprecationMessage").or(text("deprecationMessage")).map(|message| message.split('\n').map(localize).collect::<Vec<_>>().join("\n")),
         deprecation_is_info: schema["deprecationMessageSeverity"] == "info",
         deprecation_show_in_settings: schema["deprecationMessageShowInSettings"] == true,
         enum_values,
-        enum_descriptions,
+        enum_descriptions: enum_descriptions.map(|descriptions| descriptions.into_iter().map(|description| description.as_str().map(localize).map(Value::String).unwrap_or(description)).collect()),
         overrides,
     })
+}
+
+/// A registry description in the display language. Some messages carry `{n}` link placeholders upstream
+/// (`formatOnSave`'s `{0}` is the Files: Auto Save link): the registry text has the markdown link itself where the
+/// placeholder stood, so an exact lookup misses. Swap each `[text](url)` link for its `{n}`, look that up, and put
+/// the links back into the translated text.
+pub fn localize_setting_text(text: &str) -> String {
+    localize_setting_text_for("", text)
+}
+
+/// The registry text of a setting in the display language: the pack's message, else the port's dictionary of
+/// contributed descriptions (`setting_text_zh.rs`). `key` lets a message with `{n}` placeholders find its
+/// translation by the setting key's tail and have them filled with the schema's links and tokens, in order.
+pub fn localize_setting_text_for(key: &str, text: &str) -> String {
+    let direct = crate::nls::localize(text);
+    if direct.as_ref() != text {
+        return direct.into_owned();
+    }
+    let (normalized, arguments) = normalize_setting_text(text);
+    // The port's dictionary is Simplified Chinese only: an English window keeps the English text.
+    let dictionary = if crate::nls::simplified_chinese() {
+        crate::setting_text_zh::setting_text_zh(normalized.trim()).map(str::to_owned)
+    } else {
+        None
+    };
+    let mut translated = if arguments.is_empty() {
+        dictionary
+    } else {
+        let direct = crate::nls::localize(&normalized);
+        if direct.as_ref() != normalized {
+            Some(direct.into_owned())
+        } else {
+            dictionary
+        }
+    };
+    if translated.is_none() && !key.is_empty() {
+        translated = crate::nls::localize_message_for_key(key, &normalized);
+    }
+    match translated.and_then(|translated| restore_setting_text(&translated, &arguments)) {
+        Some(translated) => translated,
+        // The `[language]` overrides upstream format one message with the language: `Configure settings to be
+        // overridden for {0}.` The schema text has the language in it already.
+        None if crate::nls::simplified_chinese() => match text.strip_prefix("Configure settings to be overridden for ").and_then(|language| language.strip_suffix('.')) {
+            Some(language) => format!("配置要覆盖 {language} 的设置。"),
+            None => text.to_string(),
+        },
+        None => text.to_string(),
+    }
+}
+
+/// The text with each `[text](url)` link and `` `#key#` `` token swapped for its `{n}`, and the links (their labels
+/// in the display language) to put back into the translated text.
+fn normalize_setting_text(text: &str) -> (String, Vec<String>) {
+    let mut links: Vec<String> = Vec::new();
+    let mut normalized = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let link = rest.find("](").and_then(|start| rest[..start].rfind('[').map(|open| (open, start)));
+        let token = ["`#", "'#"]
+            .into_iter()
+            .filter_map(|prefix| rest.find(prefix).map(|at| (at, prefix)))
+            .min_by_key(|(at, _)| *at);
+        let at = match (link, token) {
+            (Some((open, _)), Some((token_at, _))) => open.min(token_at),
+            (Some((open, _)), None) => open,
+            (None, Some((token_at, _))) => token_at,
+            (None, None) => break,
+        };
+        if let Some((open, start)) = link.filter(|(open, _)| *open == at) {
+            let Some(close) = rest[start + 2..].find(')') else { break };
+            let end = start + 2 + close + 1;
+            let label = crate::nls::localize(&rest[open + 1..start]);
+            let url = &rest[start + 2..end - 1];
+            normalized.push_str(&rest[..open]);
+            normalized.push_str(&format!("{{{}}}", links.len()));
+            links.push(format!("[{label}]({url})"));
+            rest = &rest[end..];
+        } else if let Some((token_at, prefix)) = token {
+            // A `` `#key#` `` (or '#key#') setting token stands where a `{n}` placeholder stood upstream.
+            let terminator = if prefix == "`#" { "#`" } else { "#'" };
+            let after = &rest[token_at + 2..];
+            let Some(end) = after.find(terminator) else { break };
+            let token_end = token_at + 2 + end + 2;
+            normalized.push_str(&rest[..token_at]);
+            normalized.push_str(&format!("{{{}}}", links.len()));
+            links.push(rest[token_at..token_end].to_string());
+            rest = &rest[token_end..];
+        }
+    }
+    normalized.push_str(rest);
+    (normalized, links)
+}
+
+/// The translated text with `{n}` replaced by the link `n`, or `None` when one is left without an argument (the
+/// English text then stands rather than braces in the settings editor).
+fn restore_setting_text(translated: &str, arguments: &[String]) -> Option<String> {
+    let mut restored = translated.to_string();
+    for (index, argument) in arguments.iter().enumerate() {
+        restored = restored.replace(&format!("{{{index}}}"), argument);
+    }
+    let bytes = restored.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'{' {
+            let mut cursor = index + 1;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+                cursor += 1;
+            }
+            if cursor > index + 1 && bytes.get(cursor) == Some(&b'}') {
+                return None;
+            }
+        }
+        index += 1;
+    }
+    Some(restored)
 }
 
 /// `markdownEnumDescriptions ?? enumDescriptions`.

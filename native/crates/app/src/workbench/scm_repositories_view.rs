@@ -266,7 +266,7 @@ impl Workbench {
         }
         let list = div().id("scm-repositories").debug_selector(|| "scm-repositories".into()).group(group).track_focus(&self.scm.repositories.focus).children(rows);
         let body = self.scrollable("scm-repositories", Some(&self.scm.repositories.scroll), list, cx).flex_1().into_any_element();
-        ViewPane { id: SCM_REPOSITORIES_VIEW, title: "Repositories".into(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions: focused, body }
+        ViewPane { id: SCM_REPOSITORIES_VIEW, title: crate::nls::localize("Repositories").into_owned(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions: focused, body }
     }
 
     /// `updateBodySize`: `scm.repositories.visible` rows (0: no limit), 120 and up in explorer mode.

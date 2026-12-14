@@ -666,7 +666,7 @@ impl Workbench {
         // timelinePane.ts draws while its body is visible (`onDidChangeBodyVisibility`): a collapsed pane is its header.
         if !self.is_view_visible(TIMELINE_VIEW_ID) {
             let description = Some(description).filter(|description| !description.is_empty());
-            return super::view_panes::ViewPane { id: TIMELINE_VIEW_ID, title: "Timeline".into(), description, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
+            return super::view_panes::ViewPane { id: TIMELINE_VIEW_ID, title: crate::nls::localize("Timeline").into_owned(), description, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
         }
         let excluded = self.timeline_excluded_sources();
         let local_history = self.setting("workbench.localHistory.enabled") == json!(true);
@@ -696,7 +696,7 @@ impl Workbench {
         let body = div().relative().size_full().flex().flex_col().children(message).child(tree).children(self.high_contrast_list_outline(tree_focused, self.timeline.focused.is_some()));
         super::view_panes::ViewPane {
             id: TIMELINE_VIEW_ID,
-            title: "Timeline".into(),
+            title: crate::nls::localize("Timeline").into_owned(),
             description: Some(description).filter(|description| !description.is_empty()),
             actions: Some(self.timeline_title_actions(window, cx).into_any_element()),
             draws_more: self.timeline_toolbar(window).iter().any(|(_, _, run)| matches!(run, ToolbarRun::More(..))),

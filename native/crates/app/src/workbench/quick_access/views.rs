@@ -70,7 +70,7 @@ impl Workbench {
             accepts.push(pick.accept);
         }
         if accepts.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching views".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::localize("No matching views").into_owned(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         (entries, accepts)
@@ -114,19 +114,19 @@ impl Workbench {
             for (terminal_index, &id) in group.iter().enumerate() {
                 let Some(instance) = self.terminal_view.instance(id) else { continue };
                 let label = format!("{}.{}: {}", group_index + 1, terminal_index + 1, instance.title());
-                picks.push(ViewPick { label, container_label: "Terminal".into(), accept: Accept::Terminal(id) });
+                picks.push(ViewPick { label, container_label: crate::nls::localize("Terminal").into_owned(), accept: Accept::Terminal(id) });
             }
         }
 
         // debugSession.ts `hasSeparateRepl`.
         for session in &self.debug.sessions {
             if session.parent.is_none() || session.options["repl"] != "mergeWithParent" {
-                picks.push(ViewPick { label: session.name.clone(), container_label: "Debug Console".into(), accept: Accept::View(ViewTarget::DebugConsole(session.id.clone())) });
+                picks.push(ViewPick { label: session.name.clone(), container_label: crate::nls::localize("Debug Console").into_owned(), accept: Accept::View(ViewTarget::DebugConsole(session.id.clone())) });
             }
         }
 
         for channel in &self.output.channels {
-            picks.push(ViewPick { label: channel.label.clone(), container_label: "Output".into(), accept: Accept::View(ViewTarget::OutputChannel(channel.id.clone())) });
+            picks.push(ViewPick { label: channel.label.clone(), container_label: crate::nls::localize("Output").into_owned(), accept: Accept::View(ViewTarget::OutputChannel(channel.id.clone())) });
         }
         picks
     }

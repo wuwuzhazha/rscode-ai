@@ -76,7 +76,7 @@ impl Workbench {
                 workbench.show_editor_title_menu(bounds.get(), in_title_bar, window, cx);
             }))
             .child(canvas(move |element_bounds, _, _| measured.set(element_bounds), |_, _, _, _| {}).absolute().size_full())
-            .child(self.hover_target("editor-title-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target("editor-title-more-hover", super::hover::HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), super::hover::HoverOptions::mouse()))
     }
 
     pub(super) fn show_editor_title_menu(&mut self, anchor: Bounds<Pixels>, in_title_bar: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,7 +94,7 @@ impl Workbench {
             if !actions.is_empty() {
                 actions.push(MenuAction::Separator);
             }
-            actions.push(MenuAction::Command { id: "workbench.action.customizeLayout".into(), title: "Customize Layout...".into(), enabled: true, checked: false, alt: None });
+            actions.push(MenuAction::Command { id: "workbench.action.customizeLayout".into(), title: crate::nls::localize("Customize Layout...").into_owned(), enabled: true, checked: false, alt: None });
         }
         if in_title_bar {
             let global = self.title_bar_global_secondary_actions(&context);
@@ -125,7 +125,7 @@ impl Workbench {
                 actions.push(MenuAction::Separator);
             }
             let reopen_with = self.editor_type_actions(types);
-            actions.push(MenuAction::Submenu { title: "Reopen Editor With".into(), actions: reopen_with, checked: false });
+            actions.push(MenuAction::Submenu { title: crate::nls::localize("Reopen Editor With").into_owned(), actions: reopen_with, checked: false });
         }
         actions
     }

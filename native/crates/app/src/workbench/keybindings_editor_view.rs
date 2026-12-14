@@ -1035,7 +1035,7 @@ impl Workbench {
             }))
             .map(|row| match header.resource {
                 Some(resource) => row.child(div().flex_1().min_w_0().flex().items_center().text_size(px(12.)).child(resource)),
-                None => row.child(self.icon(header.icon, 16., 16., foreground).mr(px(6.))).child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).truncate().child(header.title)),
+                None => row.child(self.icon(header.icon, 16., 16., foreground).mr(px(6.))).child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).truncate().child(crate::nls::localize(header.title).into_owned())),
             })
             // `ModalEditorEditorTitle`, then a separator and `ModalEditorTitle`, 4px apart; the separator only
             // follows editor actions.
@@ -1086,7 +1086,7 @@ impl Workbench {
             .when(open, |button| button.bg(self.color("toolbar.activeBackground")))
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
-            .child(self.hover_target("modal-editor-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target("modal-editor-more-hover", super::hover::HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), super::hover::HoverOptions::mouse()))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 workbench.show_context_menu_actions(secondary.clone(), &context, bounds.get(), args.clone(), window, cx);
@@ -1160,7 +1160,7 @@ impl Workbench {
                         .bg(self.color("badge.background"))
                         .text_color(self.color("badge.foreground"))
                         .when_some(border, |badge, border| badge.border_1().border_color(border))
-                        .child("Recording Keys"),
+                        .child(crate::nls::localize("Recording Keys").into_owned()),
                 )
             })
             .child(toggle("record-keys", "Record Keys", "keybindings.editor.recordSearchKeys", recording).on_click(cx.listener(|workbench, _, window, cx| {
@@ -1185,7 +1185,7 @@ impl Workbench {
                             workbench.focus_keybindings_search(window, cx);
                         }))
                     })
-                    .child(self.action_hover("Clear Keybindings Search Input", "keybindings.editor.clearSearchResults", super::hover::HoverOptions::mouse())),
+                    .child(self.action_hover(crate::nls::localize("Clear Keybindings Search Input").into_owned(), "keybindings.editor.clearSearchResults", super::hover::HoverOptions::mouse())),
             );
         div()
             .relative()
@@ -1542,7 +1542,7 @@ impl Workbench {
         let mut output = div().mt(px(10.)).w(px(DEFINE_WIDTH)).h(px(18.)).flex().justify_center().items_center();
         for (index, chord) in define.chords.iter().enumerate() {
             if index > 0 {
-                output = output.child("chord to");
+                output = output.child(crate::nls::localize("chord to").into_owned());
             }
             output = output.child(div().mx(px(4.)).flex().children(chord.key_caps().into_iter().map(|label| self.key_cap(&label, false))));
         }
@@ -1580,7 +1580,7 @@ impl Workbench {
                 window.prevent_default();
                 cx.stop_propagation();
             })
-            .child(div().w(px(DEFINE_WIDTH)).line_height(px(18.)).flex().justify_center().child("Press desired key combination and then press ENTER."))
+            .child(div().w(px(DEFINE_WIDTH)).line_height(px(18.)).flex().justify_center().child(crate::nls::localize("Press desired key combination and then press ENTER.").into_owned()))
             .child(input)
             .child(output)
             .children(existing_text.map(|text| {

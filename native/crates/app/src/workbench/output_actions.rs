@@ -166,7 +166,7 @@ impl Workbench {
             }
             for channel in group.iter() {
                 let checked = self.output.active.as_deref() == Some(channel.id.as_str());
-                actions.push(MenuAction::Command { id: format!("workbench.action.output.show.{}", channel.id), title: channel.label.clone(), enabled: true, checked, alt: None });
+                actions.push(MenuAction::Command { id: format!("workbench.action.output.show.{}", channel.id), title: crate::nls::localize(&channel.label).into_owned(), enabled: true, checked, alt: None });
             }
         }
         let context = self.key_context(window);
@@ -223,7 +223,7 @@ impl Workbench {
         let context = self.key_context(window);
         actions.push(MenuAction::Separator);
         let is_default = context.get("activeLogOutput.levelIsDefault") == Some(&json!(true));
-        actions.push(MenuAction::Command { id: "workbench.action.output.activeOutputLogLevelDefault".into(), title: "Set As Default".into(), enabled: !is_default, checked: false, alt: None });
+        actions.push(MenuAction::Command { id: "workbench.action.output.activeOutputLogLevelDefault".into(), title: crate::nls::localize("Set As Default").into_owned(), enabled: !is_default, checked: false, alt: None });
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
     }
 
@@ -254,15 +254,15 @@ impl Workbench {
         let (extension, core): (Vec<&OutputChannel>, Vec<&OutputChannel>) = self.output.channels.iter().partition(|channel| channel.extension_id.is_some());
         let mut picks = OutputPicks::default();
         for channel in &extension {
-            picks.push(Item { label: channel.label.clone(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
+            picks.push(Item { label: crate::nls::localize(&channel.label).into_owned(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
         }
         if !extension.is_empty() && !core.is_empty() {
             picks.entries.push(Entry::Separator(None));
         }
         for channel in &core {
-            picks.push(Item { label: channel.label.clone(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
+            picks.push(Item { label: crate::nls::localize(&channel.label).into_owned(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
         }
-        self.show_output_picker("Select Output Channel", picks, &[], window, cx);
+        self.show_output_picker(&crate::nls::localize("Select Output Channel"), picks, &[], window, cx);
     }
 
     /// A quick pick whose items run an `OutputPick`; `active` are the handles of its active items.

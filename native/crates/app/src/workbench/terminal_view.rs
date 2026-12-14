@@ -1170,7 +1170,7 @@ impl Workbench {
             entries.push(Entry::Item(Item { handle: handle as i64, label, description: Some((*key).into()), icon_color: Some((*key).into()), ..Item::default() }));
         }
         entries.push(Entry::Separator(None));
-        entries.push(Entry::Item(Item { handle: colors.len() as i64, label: "Reset to default".into(), ..Item::default() }));
+        entries.push(Entry::Item(Item { handle: colors.len() as i64, label: crate::nls::localize("Reset to default").into_owned(), ..Item::default() }));
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.match_on_description = true;
         input.placeholder = Some("Select a color for the terminal".into());
@@ -1545,7 +1545,7 @@ impl Workbench {
                     workbench.show_terminal_more_actions(window, cx);
                 }
             }))
-            .child(self.hover_target("terminal-more-actions-hover", super::hover::HoverContent::Text("Views and More Actions...".into()), super::hover::HoverOptions::action_item()))
+            .child(self.hover_target("terminal-more-actions-hover", super::hover::HoverContent::Text(crate::nls::localize("Views and More Actions...").into_owned()), super::hover::HoverOptions::action_item()))
     }
 
     fn show_terminal_more_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {

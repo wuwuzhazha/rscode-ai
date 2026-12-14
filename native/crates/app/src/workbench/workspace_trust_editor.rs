@@ -352,7 +352,7 @@ impl Workbench {
         };
         let header_background = self.color("keybindingTable.headerBackground");
         let mut table = div().mt(px(16.)).flex().flex_col().child(
-            div().h(px(HEADER_ROW_HEIGHT)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w_1_5().pl(px(5.)).child("Host")).child(div().flex_1().pl(px(5.)).child("Path")),
+            div().h(px(HEADER_ROW_HEIGHT)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w_1_5().pl(px(5.)).child(crate::nls::localize("Host").into_owned())).child(div().flex_1().pl(px(5.)).child(crate::nls::localize("Path").into_owned())),
         );
         for (index, (path, related)) in entries.iter().enumerate() {
             table = table.child(self.trusted_folder_row(index, path, *related, window, cx));
@@ -363,7 +363,7 @@ impl Workbench {
             .py(px(24.))
             .border_t_1()
             .border_color(self.color("editorWidget.border"))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Trusted Folders & Workspaces"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(crate::nls::localize("Trusted Folders & Workspaces").into_owned()))
             .child(div().child(description))
             .when(!entries.is_empty(), |settings| settings.child(table))
             .child(div().mt(px(8.)).flex().child(self.trust_text_button("trust-add-folder", "Add Folder", cx, |workbench, window, cx| workbench.add_trusted_folders(window, cx)).mx(px(4.)).my(px(8.))))
@@ -405,7 +405,7 @@ impl Workbench {
                 }
                 cx.notify();
             }))
-            .child(div().w_1_5().pl(px(5.)).truncate().child("Local"))
+            .child(div().w_1_5().pl(px(5.)).truncate().child(crate::nls::localize("Local").into_owned()))
             .child(match editing {
                 // `.path.input-mode`: the input replaces the label and the cell loses its 5px padding.
                 true => self.trusted_path_input(window, cx).into_any_element(),

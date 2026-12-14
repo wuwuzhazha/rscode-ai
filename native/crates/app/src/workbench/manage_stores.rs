@@ -61,7 +61,7 @@ impl Workbench {
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.can_select_many = true;
         input.title = Some("Manage Stores".into());
-        input.placeholder = Some("Choose the stores to search and install from".into());
+        input.placeholder = Some(crate::nls::localize("Choose the stores to search and install from").into_owned());
         input.custom_label = Some(format!("{ADD_STORE}..."));
         let remove = Button { codicon: Some("close".into()), tooltip: Some("Remove Store".into()), ..Button::default() };
         let items = self.stores.all().iter().enumerate().map(|(handle, store)| {

@@ -75,9 +75,9 @@ impl Workbench {
             MenuAction::Separator,
             command("workbench.extensions.action.enableAll", "Enable All Extensions"),
             command("workbench.extensions.action.disableAll", "Disable All Installed Extensions"),
-            MenuAction::Command { id: "extension.bisect.start".into(), title: "Start Extension Bisect".into(), enabled: self.extensions_viewlet.bisect.is_none(), checked: false, alt: None },
+            MenuAction::Command { id: "extension.bisect.start".into(), title: crate::nls::localize("Start Extension Bisect").into_owned(), enabled: self.extensions_viewlet.bisect.is_none(), checked: false, alt: None },
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Views".into(), actions: Vec::new(), checked: false },
+            MenuAction::Submenu { title: crate::nls::localize("Views").into_owned(), actions: Vec::new(), checked: false },
             MenuAction::Separator,
             command("workbench.extensions.action.installVSIX", "Install from VSIX..."),
             command(super::manage_stores::MANAGE_STORES, "Manage Stores..."),
@@ -122,7 +122,7 @@ impl Workbench {
             "workbench.views.extensions.searchOutdated" if !pane.extensions.is_empty() => {
                 let command = "workbench.extensions.action.updateAllExtensions";
                 // actionbar.css `.action-label` of an action without an icon: its title, 11px, 3px padding.
-                let label = div().id(command).px(px(3.)).rounded(px(4.)).text_size(px(11.)).cursor_pointer().hover(|label| label.bg(self.color("toolbar.hoverBackground"))).child("Update All Extensions").on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
+                let label = div().id(command).px(px(3.)).rounded(px(4.)).text_size(px(11.)).cursor_pointer().hover(|label| label.bg(self.color("toolbar.hoverBackground"))).child(crate::nls::localize("Update All Extensions").into_owned()).on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     drop(workbench.execute_command(command, Vec::new(), window, cx));
                 }));
@@ -148,7 +148,7 @@ impl Workbench {
         let viewlet = &self.extensions_viewlet;
         let focused = viewlet.search_focus.is_focused(window);
         let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or(self.color("input.background")) };
-        let placeholder = Some("Search Extensions in Marketplace".to_owned());
+        let placeholder = Some(crate::nls::localize("Search Extensions in Marketplace").into_owned());
         let has_value = !viewlet.search.value.is_empty();
         let clear = self.search_action("clear-all", "workbench.extensions.action.clearExtensionsSearchResults", has_value, cx);
         let filter = self.icon("filter", 22., 16., self.foreground_or("icon.foreground")).id("extensions-filter").rounded(px(4.)).cursor_pointer().hover(|action| action.bg(self.color("toolbar.hoverBackground"))).on_mouse_down(
@@ -498,14 +498,14 @@ impl Workbench {
                 if has_workspace {
                     dropdown.push(command("extensions.enableForWorkspace", "Enable (Workspace)"));
                 }
-                vec![ButtonSpec { label: "Enable".into(), prominent: false, command: "extensions.enableGlobally", args: vec![id], dropdown }]
+                vec![ButtonSpec { label: crate::nls::localize("Enable").into_owned(), prominent: false, command: "extensions.enableGlobally", args: vec![id], dropdown }]
             }
             EnablementState::EnabledGlobally | EnablementState::EnabledWorkspace if !extension.is_language_pack() => {
                 let mut dropdown = Vec::new();
                 if has_workspace {
                     dropdown.push(command("extensions.disableForWorkspace", "Disable (Workspace)"));
                 }
-                vec![ButtonSpec { label: "Disable".into(), prominent: false, command: "extensions.disableGlobally", args: vec![id], dropdown }]
+                vec![ButtonSpec { label: crate::nls::localize("Disable").into_owned(), prominent: false, command: "extensions.disableGlobally", args: vec![id], dropdown }]
             }
             _ => Vec::new(),
         }
@@ -665,7 +665,7 @@ impl Workbench {
             ]);
             if !extension.is_builtin() {
                 let checked = self.is_auto_update_enabled_for(extension);
-                update.push(MenuAction::Command { id: "workbench.extensions.action.toggleAutoUpdateForExtension".into(), title: "Auto Update".into(), enabled: true, checked, alt: None });
+                update.push(MenuAction::Command { id: "workbench.extensions.action.toggleAutoUpdateForExtension".into(), title: crate::nls::localize("Auto Update").into_owned(), enabled: true, checked, alt: None });
             }
             let another_version = !extension.is_builtin() && identifier.uuid.is_some();
             install.push(action("workbench.extensions.action.install.anotherVersion", "Install Specific Version...", another_version));
@@ -753,7 +753,7 @@ pub(super) fn extensions_filter_actions(stores: &exthost::stores::Stores) -> Vec
         command("workbench.extensions.action.showRecommendedExtensions".into(), "Recommended"),
         command("workbench.extensions.action.recentlyPublishedExtensions".into(), "Recently Published"),
         MenuAction::Separator,
-        MenuAction::Submenu { title: "Category".into(), actions: categories, checked: false },
+        MenuAction::Submenu { title: crate::nls::localize("Category").into_owned(), actions: categories, checked: false },
         MenuAction::Separator,
         command("workbench.extensions.action.listBuiltInExtensions".into(), "Built-in"),
         command("workbench.extensions.action.extensionUpdates".into(), "Updates"),
@@ -762,7 +762,7 @@ pub(super) fn extensions_filter_actions(stores: &exthost::stores::Stores) -> Vec
         command("workbench.extensions.action.showDisabledExtensions".into(), "Disabled"),
         command("workbench.extensions.action.installedExtensions".into(), "Installed"),
         MenuAction::Separator,
-        MenuAction::Submenu { title: "Sort By".into(), actions: sorts, checked: false },
+        MenuAction::Submenu { title: crate::nls::localize("Sort By").into_owned(), actions: sorts, checked: false },
     ];
     if store_searches.len() > 1 {
         actions.insert(6, MenuAction::Submenu { title: "Store".into(), actions: store_searches, checked: false });

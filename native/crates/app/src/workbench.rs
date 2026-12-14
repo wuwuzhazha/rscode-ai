@@ -1642,7 +1642,7 @@ impl Workbench {
                 .id("manage-title")
                 .cursor_pointer()
                 .child(output_view::bounds_tracker(self.manage_bounds.clone()))
-                .child(self.hover_target("manage-title", HoverContent::Text("Manage".into()), HoverOptions::instant()))
+                .child(self.hover_target("manage-title", HoverContent::Text(crate::nls::localize_key(Some("vs/workbench/browser/parts/globalCompositeBar#manage"), "Manage").into_owned()), HoverOptions::instant()))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| show_manage_menu(workbench, window, cx)))
                 .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
                     if event.is_keyboard() {
@@ -1748,7 +1748,9 @@ impl Workbench {
             format!("{dirty}{}", self.editor_name(editor))
         });
         let label = file_name.or_else(|| self.workspace().map(Workspace::label)).filter(|label| !label.is_empty());
-        self.title_decorated(label.unwrap_or_else(|| "Search".into()))
+        // windowTitle.ts `commandCenterLabel.search`.
+        let search = crate::nls::localize_key(Some("vs/workbench/browser/parts/titlebar/windowTitle#commandCenterLabel.search"), "Search").into_owned();
+        self.title_decorated(label.unwrap_or(search))
     }
 
     /// commandCenterControl.ts `getTooltip`; its submenu has no keybinding, so "Search {0} \u{2014} {1}".
@@ -1953,7 +1955,7 @@ impl Workbench {
     pub(in crate::workbench) fn folder_view_pane(&self, window: &Window, cx: &mut Context<Self>) -> view_panes::ViewPane {
         // explorerViewlet.ts: the empty view shows while `workspaceFolderCount` is 0, in an empty workspace too.
         let Some(tree) = self.folder.as_ref().filter(|tree| !tree.workspace.folders.is_empty()) else {
-            return view_panes::ViewPane { id: view_panes::EMPTY_VIEW, title: "No Folder Opened".into(), description: None, actions: None, draws_more: false, show_actions: false, body: self.empty_view(window, cx).into_any_element() };
+            return view_panes::ViewPane { id: view_panes::EMPTY_VIEW, title: crate::nls::localize("No Folder Opened").into_owned(), description: None, actions: None, draws_more: false, show_actions: false, body: self.empty_view(window, cx).into_any_element() };
         };
         let foreground = self.foreground_or("sideBar.foreground");
         // explorerviewlet.css: in high contrast an explorer item has a 20px line from the row top, 1px above center.
@@ -2206,7 +2208,7 @@ impl Workbench {
                 div()
                     .id("explorer-tree")
                     .role(gpui::Role::Tree)
-                    .aria_label("Files Explorer")
+                    .aria_label(crate::nls::localize("Files Explorer").into_owned())
                     .track_focus(&self.explorer.focus)
                     .overflow_y_scroll()
                     .when(horizontal, |tree| tree.overflow_x_scroll())
@@ -2272,6 +2274,7 @@ impl Workbench {
     /// modernUI fontRamp.css: view, part and panel tab headers capitalize their words, all caps with
     /// `workbench.experimental.modernUIUppercaseViewHeaders`; a workspace name the user chose keeps its case.
     fn view_header_text(&self, text: &str, preserve_case: bool) -> String {
+        let text = &crate::nls::localize(text);
         header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
     }
 

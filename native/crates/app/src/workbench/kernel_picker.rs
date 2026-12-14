@@ -95,7 +95,7 @@ impl Workbench {
             entries.push(Entry::Separator(None));
         }
         let select_another = picked.len() as i64;
-        entries.push(Entry::Item(Item { handle: select_another, label: "Select Another Kernel...".into(), ..Default::default() }));
+        entries.push(Entry::Item(Item { handle: select_another, label: crate::nls::localize("Select Another Kernel...").into_owned(), ..Default::default() }));
         let ids: Vec<String> = picked.iter().map(|kernel| kernel.id.clone()).collect();
         let label = self.notebook_uri_label(&uri);
         let mut input = QuickInput::new(0, Kind::QuickPick);
@@ -257,7 +257,7 @@ impl Workbench {
             let item = Item { label: "$(lightbulb) Install/Enable suggested extensions".into(), description: Some(display_name.into()), ..Default::default() };
             picks.push((item, SourcePick::Install(extension_ids.iter().map(|id| (*id).to_owned()).collect())));
         }
-        picks.push((Item { label: "Browse marketplace for kernel extensions".into(), ..Default::default() }, SourcePick::Marketplace));
+        picks.push((Item { label: crate::nls::localize("Browse marketplace for kernel extensions").into_owned(), ..Default::default() }, SourcePick::Marketplace));
         picks
     }
 

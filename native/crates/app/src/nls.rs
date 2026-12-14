@@ -98,7 +98,9 @@ pub fn localize_in<'a>(scope: &str, english: &'a str) -> Cow<'a, str> {
 fn scoped<'a>(contents: &Value, scope: &str, english: &'a str) -> Cow<'a, str> {
     match crate::command_palette::REFERENCE["nlsKeys"][scope][english].as_str() {
         Some(key) => keyed(contents, key, english),
-        None => Cow::Borrowed(english),
+        // shortcut: a text the reference dump has no call for in its scope still takes the pack's text of the same
+        // message through the index, as localize() reads it (a context menu item the dump's scope lacks).
+        None => localize(english),
     }
 }
 
@@ -106,12 +108,113 @@ fn keyed<'a>(contents: &Value, key: &str, english: &'a str) -> Cow<'a, str> {
     let (module, key) = key.split_once('#').expect("a module#key");
     match contents[module][key].as_str().filter(|translated| !translated.is_empty()) {
         Some(translated) => Cow::Owned(translated.to_owned()),
-        None => Cow::Borrowed(english),
+        // shortcut: a call's key the pack's version lacks falls back to the message index, as localize() reads it.
+        None => localize(english),
     }
 }
 
+/// The pack's text of a setting description: the schema carries the message with its `{n}` placeholders filled in
+/// (or a link where one stood), so the message lookup misses. The message index still maps the setting key's tail
+/// (`indentSize`, `inlayHints.fontSize`) to the module that registered it; the message must start as the schema text
+/// does, or a shorter key would take an unrelated message (`fontSize` for `inlayHints.fontSize`). The `{n}` stay for
+/// the caller to fill from the schema text.
+pub fn localize_message_for_key(key: &str, english: &str) -> Option<String> {
+    if !simplified_chinese() {
+        return None;
+    }
+    let contents = CONTENTS.get()?;
+    let modules = key_modules();
+    let wanted = message_prefix(english);
+    let segments: Vec<&str> = key.split('.').collect();
+    for start in 0..segments.len() {
+        let candidate = segments[start..].join(".");
+        if !candidate.contains('.') && candidate.len() < 8 {
+            continue;
+        }
+        let Some(registrations) = modules.get(&candidate) else { continue };
+        for (module, message) in registrations.iter().take(8) {
+            if message_prefix(message) != wanted {
+                continue;
+            }
+            if let Some(translated) = contents[module][&candidate].as_str().filter(|translated| !translated.is_empty()) {
+                return Some(translated.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// The start of a message as the schema text has it, markdown ticks and repeated spaces removed and each `{n}`
+/// placeholder masked: `Controls font size of inlay hints in the editor.` compares equal either way.
+fn message_prefix(message: &str) -> String {
+    let mut prefix = String::new();
+    let mut pending_space = false;
+    let mut characters = message.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '`' {
+            continue;
+        }
+        if character.is_whitespace() {
+            pending_space = true;
+            continue;
+        }
+        if pending_space && !prefix.is_empty() {
+            prefix.push(' ');
+        }
+        pending_space = false;
+        if character == '{' && characters.peek().is_some_and(char::is_ascii_digit) {
+            while characters.peek().is_some_and(|digit| digit.is_ascii_digit()) {
+                characters.next();
+            }
+            if characters.peek() == Some(&'}') {
+                characters.next();
+                prefix.push('\u{0}');
+            } else {
+                prefix.push('{');
+            }
+            continue;
+        }
+        prefix.push(character);
+        if prefix.chars().count() >= 80 {
+            break;
+        }
+    }
+    prefix.to_lowercase()
+}
+
+/// Message key (`indentSize`) to the modules that register it and their English message, from the index
+/// `translations_from` reads.
+fn key_modules() -> &'static HashMap<String, Vec<(String, String)>> {
+    static KEY_MODULES: OnceLock<HashMap<String, Vec<(String, String)>>> = OnceLock::new();
+    KEY_MODULES.get_or_init(|| {
+        let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        for line in INDEX.lines() {
+            let mut fields = line.splitn(3, '\t');
+            let (Some(module), Some(key), Some(message)) = (fields.next(), fields.next(), fields.next()) else { continue };
+            modules.entry(key.to_owned()).or_default().push((module.to_owned(), unescape(message)));
+        }
+        modules
+    })
+}
+
+/// `localize` of a formatted message: the pack's text for the call `key`, else the English template through the
+/// message index, with each `{n}` replaced by `args[n]`, as `formatMessage` does.
+pub fn localize_format(key: Option<&str>, english: &str, args: &[String]) -> String {
+    let mut text = localize_key(key, english).into_owned();
+    for (index, arg) in args.iter().enumerate() {
+        text = text.replace(&format!("{{{index}}}"), arg);
+    }
+    text
+}
+
+/// Whether the display language is the Simplified Chinese pack (`zh-cn`): settings titles wordified from their
+/// keys have no pack text, so the port carries its own Simplified titles for them (settings_editor.rs).
+pub fn simplified_chinese() -> bool {
+    exthost::language_packs::nls().language == "zh-cn"
+}
+
 /// `localize`: the active language pack's text for an English workbench message.
-fn localize(english: &str) -> Cow<'_, str> {
+pub fn localize(english: &str) -> Cow<'_, str> {
     match TRANSLATIONS.get().and_then(|translations| translations.get(english)) {
         Some(translated) => Cow::Owned(translated.clone()),
         None => Cow::Borrowed(english),

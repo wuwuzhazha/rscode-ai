@@ -137,7 +137,7 @@ impl Workbench {
         // debugViewlet.ts: Debug Console in group `3_toggleRepl`, before the view toggles, which have no group and sort last.
         if self.container_id(container) == super::debug_view::DEBUG_CONTAINER {
             let checked = self.panel_view_visible(super::debug_console::DEBUG_PANEL_ID);
-            actions.push(MenuAction::Command { id: "debug.toggleReplIgnoreFocus".into(), title: "Debug Console".into(), enabled: true, checked, alt: None });
+            actions.push(MenuAction::Command { id: "debug.toggleReplIgnoreFocus".into(), title: crate::nls::localize("Debug Console").into_owned(), enabled: true, checked, alt: None });
             actions.push(MenuAction::Separator);
         }
         for (entry, &checked) in entries.iter().zip(&shown) {
@@ -176,7 +176,7 @@ impl Workbench {
                 }
             }))
             .child(gpui::canvas(move |bounds, _, _| _ = tracked.borrow_mut().insert(container, bounds), |_, _, _, _| {}).absolute().size_full())
-            .child(self.hover_target(gpui::SharedString::from(format!("{container}-more-hover")), super::hover::HoverContent::Text("Views and More Actions...".into()), super::hover::HoverOptions::action_item()))
+            .child(self.hover_target(gpui::SharedString::from(format!("{container}-more-hover")), super::hover::HoverContent::Text(crate::nls::localize("Views and More Actions...").into_owned()), super::hover::HoverOptions::action_item()))
     }
 
     /// panecomposite.ts `getSecondaryActions`: the Views submenu while one of its toggles is enabled, flat when the
@@ -187,7 +187,7 @@ impl Workbench {
             if menu_actions.is_empty() && view_actions.is_empty() {
                 return views;
             }
-            menu_actions.insert(0, MenuAction::Submenu { title: "Views".into(), actions: views, checked: false });
+            menu_actions.insert(0, MenuAction::Submenu { title: crate::nls::localize("Views").into_owned(), actions: views, checked: false });
         }
         if menu_actions.is_empty() {
             return view_actions;

@@ -192,7 +192,7 @@ mod tests {
             drop(workbench.execute_command("welcome.showNewFileEntries", Vec::new(), window, cx));
             (entries, workbench.editors.active().map(|editor| editor.document().scheme.clone()))
         });
-        assert_eq!(entries, vec![NewFileItem { command: "workbench.action.files.newUntitledFile".into(), args: None, title: "Text File".into(), from: BUILT_IN.into(), group: "file".into() }]);
+        assert_eq!(entries, vec![NewFileItem { command: "workbench.action.files.newUntitledFile".into(), args: None, title: crate::nls::localize("Text File").into_owned(), from: BUILT_IN.into(), group: "file".into() }]);
         assert_eq!(scheme.as_deref(), Some("untitled"));
     }
 

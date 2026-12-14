@@ -204,7 +204,7 @@ impl Workbench {
         let existing = profiles.into_iter().find(|profile| profile.name == name && !profile.is_transient);
         let Some(existing) = existing.filter(|_| !preview) else { return self.create_profile_from_form(None, preview, cx) };
         // `getProfileToImport`: replacing asks first.
-        let message = format!("Profile with name '{name}' already exists. Do you want to replace its contents?");
+        let message = crate::nls::localize_format(Some("vs/workbench/services/userDataProfile/browser/userDataProfileImportExportService#profile already exists"), "Profile with name '{0}' already exists. Do you want to replace its contents?", &[name.clone()]);
         cx.spawn_in(window, async move |workbench, cx| {
             if !super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, "Replace").await {
                 return;
@@ -220,15 +220,15 @@ impl Workbench {
         let new_profile = editor.new_profile.as_ref()?;
         let name = editor.name.value.trim();
         if name.is_empty() {
-            return Some("Profile name is required and must be a non-empty value.".into());
+            return Some(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#name required"), "Profile name is required and must be a non-empty value.").into_owned());
         }
         let has_source = new_profile.copy_from.is_some() || new_profile.template.is_some();
         let profiles = cx.global::<UserDataProfilesService>().profiles.profiles();
         if !has_source && profiles.iter().any(|profile| profile.name == name) {
-            return Some(format!("Profile with name {name} already exists."));
+            return Some(crate::nls::localize_format(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#profileExists"), "Profile with name {0} already exists.", &[name.to_string()]));
         }
         if ["settings", "keybindings", "tasks", "snippets", "extensions"].iter().all(|resource| new_profile.use_default.contains(resource)) {
-            return Some("The profile should contain at least one configuration.".into());
+            return Some(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditorModel#invalid configurations"), "The profile should contain at least one configuration.").into_owned());
         }
         None
     }
@@ -401,7 +401,7 @@ impl Workbench {
 
     /// `updateDescription` of a profile that is not the default one.
     fn source_description(&self, bullets: Vec<(String, String)>) -> impl IntoElement + use<> {
-        let mut description = div().flex().flex_col().line_height(px(18.)).opacity(0.9).child("Configure source of contents for this profile");
+        let mut description = div().flex().flex_col().line_height(px(18.)).opacity(0.9).child(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#contents source description"), "Configure source of contents for this profile").into_owned());
         for (name, text) in bullets {
             description = description.child(div().pl(px(17.)).flex().child(div().w(px(13.)).child("\u{2022}")).child(div().italic().child(format!("{name}:"))).child(div().ml(px(4.)).child(text)));
         }
@@ -418,8 +418,8 @@ impl Workbench {
             .items_center()
             .bg(self.color("keybindingTable.headerBackground"))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(div().flex_1().pl(px(30.)).child("Contents"))
-            .child(div().flex_1().child("Source"))
+            .child(div().flex_1().pl(px(30.)).child(crate::nls::localize("Contents").into_owned()))
+            .child(div().flex_1().child(crate::nls::localize("Source").into_owned()))
             .child(div().w(px(80.)))
     }
 
@@ -534,7 +534,7 @@ impl Workbench {
     fn save_profile_template(&mut self, template: Value, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let file_name = format!("{}.{PROFILE_EXTENSION}", name.replace('/', "-"));
         let filters = vec![("Profile".to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
-        let picked = self.show_save_dialog(FileDialog { title: Some("Save Profile".into()), filters, default_path: Some(self.default_file_path().join(file_name)), ..FileDialog::default() }, cx);
+        let picked = self.show_save_dialog(FileDialog { title: Some(crate::nls::localize_key(Some("vs/workbench/services/userDataProfile/browser/userDataProfileImportExportService#export profile dialog"), "Save Profile").into_owned()), filters, default_path: Some(self.default_file_path().join(file_name)), ..FileDialog::default() }, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Some(path)) = picked.await else { return };
             let written = std::fs::write(&path, template.to_string());
@@ -552,8 +552,8 @@ impl Workbench {
     /// `importProfile`: a quick pick of the typed template URL ("Import from URL") and Select File...
     fn import_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("Import from Profile Template...".into());
-        input.placeholder = Some("Provide Profile Template URL".into());
+        input.title = Some(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#import profile quick pick title"), "Import from Profile Template...").into_owned());
+        input.placeholder = Some(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#import profile placeholder"), "Provide Profile Template URL").into_owned());
         input.ignore_focus_out = true;
         input.match_on_label = false;
         input.match_on_description = false;
@@ -605,7 +605,7 @@ impl Workbench {
     /// `getProfileUriFromFileSystem`: "Select Profile Template File", then the new profile form with its contents.
     fn import_profile_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filters = vec![("Profile".to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
-        let picked = self.show_open_dialog(FileDialog { title: Some("Select Profile Template File".into()), filters, files: true, ..FileDialog::default() }, cx);
+        let picked = self.show_open_dialog(FileDialog { title: Some(crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#import profile dialog"), "Select Profile Template File").into_owned()), filters, files: true, ..FileDialog::default() }, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(paths) = picked.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
@@ -666,7 +666,7 @@ impl Workbench {
 
     /// `removeProfile`: deletes after the confirmation.
     fn confirm_remove_profile(&mut self, profile: Profile, window: &mut Window, cx: &mut Context<Self>) {
-        let message = format!("Are you sure you want to delete the profile '{}'?", profile.name);
+        let message = crate::nls::localize_format(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditorModel#deleteProfile"), "Are you sure you want to delete the profile '{0}'?", &[profile.name.clone()]);
         cx.spawn_in(window, async move |workbench, cx| {
             if super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, "Delete").await {
                 let _ = workbench.update_in(cx, |workbench, window, cx| workbench.remove_profile(&profile, window, cx));
@@ -741,7 +741,7 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(|button| button.bg(self.color("button.hoverBackground")))
                     .on_click(cx.listener(|workbench, _, window, cx| workbench.start_new_profile(None, None, window, cx)))
-                    .child("New Profile"),
+                    .child(crate::nls::localize("New Profile").into_owned()),
             )
             .child(div().w(px(1.)).my(px(4.)).bg(self.color("button.separator")))
             .child(
@@ -750,7 +750,7 @@ impl Workbench {
                     .cursor_pointer()
                     .on_click(cx.listener(|workbench, event: &gpui::ClickEvent, window, cx| {
                         let id = "_profilesEditor.importProfile".to_owned();
-                        let actions = vec![MenuAction::Command { id, title: "Import Profile...".into(), enabled: true, checked: false, alt: None }];
+                        let actions = vec![MenuAction::Command { id, title: crate::nls::localize("Import Profile...").into_owned(), enabled: true, checked: false, alt: None }];
                         let position = event.position();
                         let anchor = gpui::Bounds::new(position, gpui::size(px(1.), px(1.)));
                         let context = workbench.key_context(window);
@@ -792,7 +792,7 @@ impl Workbench {
                 self.icon("trash", 22., 16., foreground)
                     .id("new-profile-cancel")
                     .cursor_pointer()
-                    .child(self.hover_target("new-profile-cancel-hover", super::hover::HoverContent::Text("Cancel".into()), super::hover::HoverOptions::instant()))
+                    .child(self.hover_target("new-profile-cancel-hover", super::hover::HoverContent::Text(crate::nls::localize("Cancel").into_owned()), super::hover::HoverOptions::instant()))
                     .on_click(cx.listener(|workbench, _, window, cx| workbench.discard_new_profile(window, cx))),
             )
             .when(exportable, |actions| {
@@ -819,7 +819,7 @@ impl Workbench {
 
     fn profile_row(&self, profile: &Profile, active: bool, selected: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let foreground = if selected { self.foreground_or("list.activeSelectionForeground") } else { self.color("foreground") };
-        let description = active.then(|| div().ml(px(2.)).flex().items_center().text_size(px(11.7)).opacity(0.7).child(self.icon("check", 16., 14., foreground)).child("Active"));
+        let description = active.then(|| div().ml(px(2.)).flex().items_center().text_size(px(11.7)).opacity(0.7).child(self.icon("check", 16., 14., foreground)).child(crate::nls::localize("Active").into_owned()));
         let select = profile.clone();
         let menu_profile = profile.clone();
         let switch_to = profile.clone();
@@ -872,7 +872,7 @@ impl Workbench {
             .flex()
             .items_baseline()
             .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child(profile.name.clone()))
-            .when(profile.is_default, |title| title.child(div().ml(px(10.)).text_size(px(16.)).italic().child("Built-in")));
+            .when(profile.is_default, |title| title.child(div().ml(px(10.)).text_size(px(16.)).italic().child(crate::nls::localize("Built-in").into_owned())));
         let use_current = profile.clone();
         let use_for_current = (profile.id != current.id).then(|| {
             self.profile_row_container("Use for Current Window", self.profile_checkbox("profile-use-current", false, "Use this profile for the current window", cx, move |workbench, window, cx| workbench.switch_profile(&use_current, window, cx)))
@@ -890,10 +890,10 @@ impl Workbench {
         let workspaces: Vec<String> = profile.workspaces.clone().unwrap_or_default();
         let description = if workspaces.is_empty() { "No folders or workspaces are using this profile" } else { "Following folders and workspaces are using this profile" };
         let header_background = self.color("keybindingTable.headerBackground");
-        let mut table = div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child("Host")).child(div().child("Path")));
+        let mut table = div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child(crate::nls::localize("Host").into_owned())).child(div().child(crate::nls::localize("Path").into_owned())));
         for workspace in &workspaces {
             let path = crate::uri::percent_decode(workspace.strip_prefix("file://").unwrap_or(workspace));
-            table = table.child(div().h(px(28.)).flex().items_center().italic().font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child("Local")).child(div().flex_1().truncate().child(path)));
+            table = table.child(div().h(px(28.)).flex().items_center().italic().font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child(crate::nls::localize("Local").into_owned())).child(div().flex_1().truncate().child(path)));
         }
         let add_folder_profile = profile.clone();
         let add_folder = self.text_button("profile-add-folder", "Add Folder", cx, move |workbench, window, cx| workbench.add_profile_folder(add_folder_profile.clone(), window, cx));
@@ -969,7 +969,7 @@ impl Workbench {
                     .ml(px(28.))
                     .child(self.profile_row_container("Name", div().flex().flex_col().gap(px(4.)).child(name).children(error)))
                     .child(self.profile_row_container("Icon", icon))
-                    .child(self.profile_row_container("Copy from", div().flex().flex_col().child(div().opacity(0.9).child("Select the profile source from which you want to copy contents")).child(copy_from)))
+                    .child(self.profile_row_container("Copy from", div().flex().flex_col().child(div().opacity(0.9).child(crate::nls::localize("Select the profile source from which you want to copy contents").into_owned())).child(copy_from)))
                     .child(self.profile_row_container("Contents", self.new_profile_source_contents(bullets, rows, cx))),
             );
         // `.profile-button-container`: the secondary buttons, then the primary one, under the scrolling tree.
@@ -1047,7 +1047,7 @@ impl Workbench {
     fn profile_contents_tree(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let expanded = &self.user_data_profiles.editor.expanded;
         let mut tree = match profile.is_default {
-            true => div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().pl(px(30.)).bg(self.color("keybindingTable.headerBackground")).font_weight(FontWeight::SEMIBOLD).child("Contents")),
+            true => div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().pl(px(30.)).bg(self.color("keybindingTable.headerBackground")).font_weight(FontWeight::SEMIBOLD).child(crate::nls::localize("Contents").into_owned())),
             false => div().flex().flex_col().child(self.contents_header()),
         };
         for (resource, title) in RESOURCES {
@@ -1218,7 +1218,7 @@ fn import_items(value: &str) -> Vec<Entry> {
     if !value.is_empty() {
         items.push(Entry::Item(Item { handle: IMPORT_URL_HANDLE, label: value.to_owned(), description: Some("Import from URL".into()), ..Item::default() }));
     }
-    items.push(Entry::Item(Item { handle: 1, label: "Select File...".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: 1, label: crate::nls::localize("Select File...").into_owned(), ..Item::default() }));
     items
 }
 

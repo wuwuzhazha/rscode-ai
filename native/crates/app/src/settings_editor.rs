@@ -266,7 +266,12 @@ impl Model {
         }
         let mut children = Vec::new();
         let commonly_used = COMMONLY_USED_SETTINGS.iter().filter_map(|key| settings.iter().position(|setting| setting.key == *key)).collect();
-        children.push(Group { id: "commonlyUsed".into(), label: "Commonly Used".into(), settings: commonly_used, children: Vec::new() });
+        children.push(Group {
+            id: "commonlyUsed".into(),
+            label: crate::nls::localize_key(Some("vs/workbench/contrib/preferences/browser/settingsLayout#commonlyUsed"), "Commonly Used").into_owned(),
+            settings: commonly_used,
+            children: Vec::new(),
+        });
         for node in TOC_DATA.iter().filter(|node| !node.hide) {
             let group = resolve_node(node, &settings, &mut left, exclude_advanced);
             if !group.children.is_empty() || !group.settings.is_empty() {
@@ -301,6 +306,72 @@ fn retain_settings(group: &mut Group, shown: &impl Fn(usize) -> bool) {
     }
 }
 
+/// The `localize` key of a `tocData` node's label in settingsLayout.ts, by node id.
+fn toc_label_key(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "editor" => "textEditor",
+        "editor/cursor" => "cursor",
+        "editor/find" => "find",
+        "editor/font" => "font",
+        "editor/format" => "formatting",
+        "editor/diffEditor" => "diffEditor",
+        "editor/multiDiffEditor" => "multiDiffEditor",
+        "editor/minimap" => "minimap",
+        "editor/suggestions" => "suggestions",
+        "editor/files" => "files",
+        "workbench" => "workbench",
+        "workbench/appearance" => "appearance",
+        "workbench/breadcrumbs" => "breadcrumbs",
+        "workbench/editor" => "editorManagement",
+        "workbench/settings" => "settings",
+        "workbench/zenmode" => "zenMode",
+        "workbench/screencastmode" => "screencastMode",
+        "workbench/browser" => "browser",
+        "window" => "window",
+        "window/newWindow" => "newWindow",
+        "chat" => "chat",
+        "chat/agent" => "chatAgent",
+        "chat/appearance" => "chatAppearance",
+        "chat/sessions" => "chatSessions",
+        "chat/tools" => "chatTools",
+        "chat/mcp" => "chatMcp",
+        "chat/context" => "chatContext",
+        "chat/inlineChat" => "chatInlineChat",
+        "chat/miscellaneous" => "chatMiscellaneous",
+        "features" => "features",
+        "features/accessibilitySignals" => "accessibility.signals",
+        "features/accessibility" => "accessibility",
+        "features/explorer" => "fileExplorer",
+        "features/search" => "search",
+        "features/debug" => "debug",
+        "features/testing" => "testing",
+        "features/scm" => "scm",
+        "features/extensions" => "extensions",
+        "features/terminal" => "terminal",
+        "features/task" => "task",
+        "features/problems" => "problems",
+        "features/output" => "output",
+        "features/comments" => "comments",
+        "features/remote" => "remote",
+        "features/timeline" => "timeline",
+        "features/notebook" => "notebook",
+        "features/mergeEditor" => "mergeEditor",
+        "features/issueReporter" => "issueReporter",
+        "application" => "application",
+        "application/http" => "proxy",
+        "application/keyboard" => "keyboard",
+        "application/update" => "update",
+        "application/telemetry" => "telemetry",
+        "application/settingsSync" => "settingsSync",
+        "application/network" => "network",
+        "application/experimental" => "experimental",
+        "application/other" => "other",
+        "security" => "security",
+        "security/workspace" => "workspace",
+        _ => return None,
+    })
+}
+
 /// `_resolveSettingsTree`: children take their settings first, the node gets what is left of its patterns.
 fn resolve_node(node: &TocNode, settings: &[Setting], left: &mut Vec<usize>, exclude_advanced: bool) -> Group {
     let mut children = Vec::new();
@@ -321,7 +392,23 @@ fn resolve_node(node: &TocNode, settings: &[Setting], left: &mut Vec<usize>, exc
         !included || MULTI_GROUP_TOC_SETTINGS.contains(&setting.key.as_str())
     });
     sort_settings(&mut matched, settings);
-    Group { id: node.id.into(), label: node.label.into(), settings: matched, children }
+    // settingsLayout.ts labels are `localize(key, ...)` calls: look the key up directly. The message index alone
+    // (`localize`) takes the first module translating the same English ("Appearance", "Other", "Workspace" occur in
+    // dozens), so a second-level TOC label could stay English although its settingsLayout key is translated.
+    let label = match toc_label_key(node.id) {
+        Some(key) => crate::nls::localize_key(Some(&format!("vs/workbench/contrib/preferences/browser/settingsLayout#{key}")), node.label).into_owned(),
+        None => {
+            let localized = crate::nls::localize(node.label).into_owned();
+            // A contributed group's name (a "JavaScript and TypeScript" node) has no pack text; the port's word
+            // dictionary reads it when every word of it is a category word the dictionary knows.
+            if localized == node.label && crate::nls::simplified_chinese() {
+                crate::setting_titles_zh::category_zh(node.label).unwrap_or(localized)
+            } else {
+                localized
+            }
+        }
+    };
+    Group { id: node.id.into(), label, settings: matched, children }
 }
 
 /// `createTocTreeForExtensionSettings`.
@@ -332,7 +419,14 @@ fn extensions_group(groups: &[(&SettingsGroup, &Vec<usize>)], settings: &[Settin
         let mut matched: Vec<usize> = indexes.iter().copied().filter(|&index| !(exclude_advanced && has_tag(&settings[index], ADVANCED_SETTING_TAG))).collect();
         sort_settings(&mut matched, settings);
         let id = if !group.id.is_empty() && group.id != extension_id { group.id.clone() } else { group.title.clone() };
-        let child = Group { id, label: group.title.clone(), settings: matched, children: Vec::new() };
+        // A contributed section title (a "JavaScript and TypeScript" node) is a plain string, not a `localize` call:
+        // the port's word dictionary reads it the way it reads a setting category.
+        let label = if crate::nls::simplified_chinese() {
+            crate::setting_titles_zh::category_zh(&group.title).unwrap_or_else(|| group.title.clone())
+        } else {
+            group.title.clone()
+        };
+        let child = Group { id, label, settings: matched, children: Vec::new() };
         let index = match by_extension.iter().position(|(id, ..)| *id == extension_id) {
             Some(index) => index,
             None => {
@@ -362,7 +456,7 @@ fn extensions_group(groups: &[(&SettingsGroup, &Vec<usize>)], settings: &[Settin
         extension_groups.push(root);
     }
     extension_groups.sort_by(|a, b| locale_compare(&a.label, &b.label));
-    Group { id: "extensions".into(), label: "Extensions".into(), settings: Vec::new(), children: extension_groups }
+    Group { id: "extensions".into(), label: crate::nls::localize("Extensions").into_owned(), settings: Vec::new(), children: extension_groups }
 }
 
 /// `createSettingMatchRegExp`: `*` matches anything, the rest literally, ignoring case.
@@ -641,9 +735,14 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
         None => ("", key),
     };
     let group_id = group_id.replace('/', ".");
-    let category = wordify_key(&trim_category_for_group(category, &group_id));
+    let wordified_category = wordify_key(&trim_category_for_group(category, &group_id));
+    let category = if crate::nls::simplified_chinese() {
+        crate::setting_titles_zh::category_zh(&wordified_category).unwrap_or_else(|| crate::nls::localize(&wordified_category).into_owned())
+    } else {
+        crate::nls::localize(&wordified_category).into_owned()
+    };
     if let Some(label) = display_label {
-        return (category, label.to_string());
+        return (category, crate::nls::localize(label).into_owned());
     }
     let mut label_key = last.to_string();
     if is_language_tag_setting {
@@ -651,7 +750,15 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
         let plain = plain.strip_suffix(']').unwrap_or(plain).replace("][", ", ");
         label_key = format!("$(bracket) {plain}");
     }
-    (category, wordify_key(&label_key))
+    // A wordified title is no `localize` call, so the pack has no text for most of them ("Font Size", "Auto Save");
+    // under the Simplified pack the port's own title dictionary (setting_titles_zh.rs) covers them by key and by
+    // word, the rest takes the pack's text of the wordified label where one exists.
+    let label = if crate::nls::simplified_chinese() {
+        crate::setting_titles_zh::setting_title_zh_composed(key).unwrap_or_else(|| crate::nls::localize(&wordify_key(&label_key)).into_owned())
+    } else {
+        crate::nls::localize(&wordify_key(&label_key)).into_owned()
+    };
+    (category, label)
 }
 
 /// `trimCategoryForGroup`: drops the leading part of the category the group id already names.

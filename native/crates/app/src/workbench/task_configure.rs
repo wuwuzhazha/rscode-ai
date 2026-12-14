@@ -142,8 +142,8 @@ impl Workbench {
         let mut picks = Vec::new();
         if let Some(selected) = &selected {
             let label = match group {
-                "build" => format!("{} is already marked as the default build task", selected.label),
-                _ => format!("{} is already marked as the default test task.", selected.label),
+                "build" => crate::nls::localize_format(Some("vs/workbench/contrib/tasks/browser/abstractTaskService#TaskService.defaultBuildTaskExists"), "{0} is already marked as the default build task", &[selected.label.clone()]),
+                _ => crate::nls::localize_format(Some("vs/workbench/contrib/tasks/browser/abstractTaskService#TaskService.defaultTestTaskExists"), "{0} is already marked as the default test task.", &[selected.label.clone()]),
             };
             let item = Item { label, ..self.task_item(selected) };
             push_entry(&mut entries, &mut picks, Item { buttons: Vec::new(), ..item }, TaskPick::Task(selected.clone()));
@@ -158,7 +158,8 @@ impl Workbench {
             push_entry(&mut entries, &mut picks, item, TaskPick::Task(task));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(format!("Select the task to be used as the default {group} task"));
+        let key = format!("vs/workbench/contrib/tasks/browser/abstractTaskService#TaskService.pickDefault{}Task", if group == "build" { "Build" } else { "Test" });
+        input.placeholder = Some(crate::nls::localize_key(Some(&key), &format!("Select the task to be used as the default {group} task")).into_owned());
         input.match_on_description = true;
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks, action: PickAction::ConfigureDefault(group), pins: None }));

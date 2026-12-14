@@ -42,15 +42,28 @@ impl Workbench {
         }
         let context = std::collections::HashMap::new();
         let label = self.keybindings.resolver.lookup_primary_keybinding(CHANGE_LANGUAGE, &context).map(|item| keybindings::label(&item.keybinding));
-        let after_link = match label {
-            Some(label) => format!(" ({label}) to get started. Start typing to dismiss or "),
-            None => " to get started. Start typing to dismiss or ".to_string(),
+        // emptyTextEditorHintController.ts `emptyTextEditorHintWithoutInlineChat`: the localized template's
+        // `[[...]]` segments are the links, `{0}` the language keybinding's label.
+        let template = crate::nls::localize_key(Some("vs/workbench/contrib/codeEditor/browser/emptyTextEditorHint/emptyTextEditorHintController#emptyTextEditorHintWithoutInlineChat"), "[[Select a language]] ({0}) to get started. Start typing to dismiss or [[don't show]] this again.").into_owned();
+        let template = match &label {
+            Some(label) => template.replace("{0}", label),
+            None => template.replace(" ({0})", "").replace("({0})", ""),
         };
         let link = gpui::HighlightStyle { color: Some(self.color("textLink.foreground").into()), ..Default::default() };
-        let text = format!("Select a language{after_link}don't show this again.");
-        let language = 0.."Select a language".len();
-        let dont_show_start = "Select a language".len() + after_link.len();
-        let dont_show = dont_show_start..dont_show_start + "don't show".len();
+        let mut text = String::new();
+        let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut rest = template.as_str();
+        while let Some(start) = rest.find("[[") {
+            let Some(end) = rest[start + 2..].find("]]") else { break };
+            text.push_str(&rest[..start]);
+            let from = text.len();
+            text.push_str(&rest[start + 2..start + 2 + end]);
+            ranges.push(from..text.len());
+            rest = &rest[start + 2 + end + 2..];
+        }
+        text.push_str(rest);
+        let language = ranges.first().cloned().unwrap_or(0..0);
+        let dont_show = ranges.get(1).cloned().unwrap_or_else(|| language.clone());
         let top = editor.line_top(0, self.editors.viewport) - editor.scroll.top;
         let weak = cx.entity().downgrade();
         let styled = StyledText::new(text).with_highlights([(language.clone(), link), (dont_show.clone(), link)]);

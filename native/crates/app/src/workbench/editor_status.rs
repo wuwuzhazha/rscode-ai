@@ -224,12 +224,12 @@ impl Workbench {
         // An untitled document without an associated file has no settings to configure (e.g. "Untitled-1").
         if document.scheme != "untitled" || editor.text_model().associated_file {
             rows.push((Entry::Item(label_item(&format!("Configure File Association for '{}'...", association_name(&document.path)))), StatusPick::ConfigureFileAssociation));
-            rows.push((Entry::Item(label_item(&format!("Configure '{current_name}' language based settings..."))), StatusPick::ConfigureLanguageSettings));
+            rows.push((Entry::Item(label_item(&format!("Configure '{}' language based settings...", crate::nls::localize(current_name)))), StatusPick::ConfigureLanguageSettings));
         }
         rows.push((Entry::Separator(Some("languages (identifier)".into())), StatusPick::Nothing));
         for (name, id) in self.languages.sorted_names() {
             let description = if name == current_name { format!("({id}) - Configured Language") } else { format!("({id})") };
-            let item = Item { description: Some(description), language_icon: Some(id.to_string()), ..label_item(name) };
+            let item = Item { description: Some(description), language_icon: Some(id.to_string()), ..label_item(&crate::nls::localize(name)) };
             rows.push((Entry::Item(item), StatusPick::Language(id.to_string())));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
@@ -251,7 +251,7 @@ impl Workbench {
             .into_iter()
             .map(|(name, id)| {
                 let description = (current.as_deref() == Some(id)).then(|| "Current Association".to_string());
-                (Entry::Item(Item { description, language_icon: Some(id.to_string()), ..label_item(name) }), StatusPick::Associate(id.to_string()))
+                (Entry::Item(Item { description, language_icon: Some(id.to_string()), ..label_item(&crate::nls::localize(name)) }), StatusPick::Associate(id.to_string()))
             })
             .collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);

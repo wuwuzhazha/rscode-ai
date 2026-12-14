@@ -281,7 +281,7 @@ impl Workbench {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
-                .child(self.hover_target("comment-more-hover", HoverContent::Text("More Actions...".into()), HoverOptions::mouse()))
+                .child(self.hover_target("comment-more-hover", HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::mouse()))
                 .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, window, cx| {
                     let anchor = gpui::Bounds::new(event.position(), Default::default());
                     workbench.show_context_menu_actions(secondary.clone(), &context, anchor, args.clone(), window, cx);
@@ -374,7 +374,7 @@ impl Workbench {
                 .when(floating_picker, |picker| picker.h(px(22.)).mt(px(0.)).rounded(px(4.)))
                 .when(floating_picker && enabled, |picker| picker.hover(|picker| picker.bg(self.color("toolbar.hoverBackground"))))
                 .when(!enabled, |picker| picker.opacity(0.6))
-                .child(self.hover_target("comment-reaction-picker-hover", HoverContent::Text("Toggle Reaction".into()), HoverOptions::mouse()))
+                .child(self.hover_target("comment-reaction-picker-hover", HoverContent::Text(crate::nls::localize("Toggle Reaction").into_owned()), HoverOptions::mouse()))
                 .when(enabled, |picker| {
                     picker.cursor_pointer().on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, window, cx| {
                         let anchor = gpui::Bounds::new(event.position(), Default::default());

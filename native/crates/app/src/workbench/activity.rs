@@ -175,8 +175,8 @@ impl Workbench {
 
     /// compositeBarActions.ts `computeTitle`: the name with its keybinding, then " - " and the description of each
     /// visible badge; an icon badge keeps the descriptions of the number badges it hides.
-    pub(super) fn composite_hover(&self, title: &'static str, container: &'static str, options: super::hover::HoverOptions) -> impl IntoElement {
-        self.hover_target(container, super::hover::HoverContent::Composite { title, container }, options)
+    pub(super) fn composite_hover(&self, title: impl Into<String>, container: &'static str, options: super::hover::HoverOptions) -> impl IntoElement {
+        self.hover_target(container, super::hover::HoverContent::Composite { title: title.into(), container }, options)
     }
 
     pub(super) fn composite_title(&self, title: &str, container: &str, window: &Window) -> String {

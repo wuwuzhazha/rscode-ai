@@ -319,7 +319,7 @@ impl Workbench {
             .relative()
             .cursor_pointer()
             .child(gpui::canvas(move |bounds, _, _| tracked.set(bounds), |_, _, _, _| {}).absolute().size_full())
-            .child(self.hover_target("debug-toolbar-stop-dropdown-hover", HoverContent::Text("More...".into()), HoverOptions::mouse()))
+            .child(self.hover_target("debug-toolbar-stop-dropdown-hover", HoverContent::Text(crate::nls::localize("More...").into_owned()), HoverOptions::mouse()))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 let context = workbench.key_context(window);

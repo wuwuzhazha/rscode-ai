@@ -977,7 +977,7 @@ impl Workbench {
                 cx.stop_propagation();
                 drop(workbench.execute_command(command, args.clone(), window, cx));
             }))
-            .child(self.hover_target(gpui::SharedString::from(format!("{id}-hover")), HoverContent::Action { title, command }, HoverOptions::mouse()))
+            .child(self.hover_target(gpui::SharedString::from(format!("{id}-hover")), HoverContent::Action { title: title.to_string(), command }, HoverOptions::mouse()))
     }
 
     /// multiDiffEditorWithFileListWidget.ts: the diffs, with the file list on its side of them while it is visible.
@@ -1652,7 +1652,7 @@ impl Workbench {
                 .bg(self.color("button.secondaryBackground"))
                 .text_color(self.color("button.secondaryForeground"))
                 .hover(|button| button.bg(self.color("button.secondaryHoverBackground")))
-                .child("Open Diff")
+                .child(crate::nls::localize("Open Diff").into_owned())
                 .on_click(cx.listener(move |workbench, _, window, cx| {
                     drop(workbench.execute_command("_workbench.diff", vec![original.clone(), modified.clone(), Value::Null, json!([null, { "pinned": true }])], window, cx));
                 }))
@@ -1667,7 +1667,7 @@ impl Workbench {
             .text_size(px(13.))
             .bg(self.color("editor.background"))
             .text_color(self.color("descriptionForeground"))
-            .child("Binary file changed")
+            .child(crate::nls::localize("Binary file changed").into_owned())
             .children(open_diff)
     }
 
@@ -1890,13 +1890,13 @@ impl Workbench {
             .id(element_id("unfold"))
             .cursor_pointer()
             .child(self.icon("unfold", 16., 16., self.color("diffEditor.unchangedRegionForeground")))
-            .child(self.hover_target(element_id("unfold-hover"), HoverContent::Text("Show Unchanged Region".into()), HoverOptions::mouse()))
+            .child(self.hover_target(element_id("unfold-hover"), HoverContent::Text(crate::nls::localize("Show Unchanged Region").into_owned()), HoverOptions::mouse()))
             .on_click(cx.listener(move |workbench, _, _, cx| change(workbench, cx, &|region, _| region.show_all())));
         let label = div()
             .id(element_id("label"))
             .cursor_pointer()
             .child(format!("{hidden_count} hidden lines"))
-            .child(self.hover_target(element_id("label-hover"), HoverContent::Text("Double click to unfold".into()), HoverOptions::mouse()))
+            .child(self.hover_target(element_id("label-hover"), HoverContent::Text(crate::nls::localize("Double click to unfold").into_owned()), HoverOptions::mouse()))
             .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, _, cx| {
                 if event.click_count() == 2 {
                     change(workbench, cx, &|region, _| region.show_all());

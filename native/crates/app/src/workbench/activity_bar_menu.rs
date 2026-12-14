@@ -321,15 +321,15 @@ impl Workbench {
         actions.push(MenuAction::Separator);
         // Unchecked unless toggled: the port has no accounts UI (port/notes.md), as if upstream's default were false.
         let accounts_visible = self.profile_storage.lock().unwrap().get(ACCOUNTS_VISIBILITY_KEY) == Some("true");
-        actions.push(MenuAction::Command { id: "toggleAccountsVisibility".into(), title: "Accounts".into(), enabled: true, checked: accounts_visible, alt: None });
+        actions.push(MenuAction::Command { id: "toggleAccountsVisibility".into(), title: crate::nls::localize("Accounts").into_owned(), enabled: true, checked: accounts_visible, alt: None });
         actions.push(MenuAction::Separator);
         let position_actions = menu_actions(&self.menus, MenuId::ActivityBarPositionMenu, context).into_iter().filter(|action| !matches!(action, MenuAction::Separator)).collect();
-        actions.push(MenuAction::Submenu { title: "Activity Bar Position".into(), actions: position_actions, checked: false });
+        actions.push(MenuAction::Submenu { title: crate::nls::localize("Activity Bar Position").into_owned(), actions: position_actions, checked: false });
         if self.setting("workbench.activityBar.location") == "default" {
             let compact = self.setting("workbench.activityBar.compact") == true;
             let size = |id: &str, title: &str, checked: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked, alt: None };
             let sizes = vec![size("workbench.action.activityBar.size.default", "Default", !compact), size("workbench.action.activityBar.size.compact", "Compact", compact)];
-            actions.push(MenuAction::Submenu { title: "Activity Bar Size".into(), actions: sizes, checked: false });
+            actions.push(MenuAction::Submenu { title: crate::nls::localize("Activity Bar Size").into_owned(), actions: sizes, checked: false });
         }
         let side_bar_right = self.arrangement().side_bar == super::layout::Position::Right;
         let title = if side_bar_right { "Move Primary Side Bar Left" } else { "Move Primary Side Bar Right" };
@@ -359,7 +359,7 @@ impl Workbench {
         let command = |id: &str, title: &str, enabled: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled, checked: false, alt: None };
         actions.extend([
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Activity Bar Position".into(), actions: position_actions, checked: false },
+            MenuAction::Submenu { title: crate::nls::localize("Activity Bar Position").into_owned(), actions: position_actions, checked: false },
             command("workbench.action.toggleSidebarPosition", move_title, true),
             command(AUXILIARY_BAR_SHOW_LABELS, labels, can_show_labels),
             command("workbench.action.toggleAuxiliaryBar", "Hide Secondary Side Bar", true),
@@ -373,7 +373,7 @@ impl Workbench {
         let views = self.views_submenu(super::view_locations::pane_container(container).key());
         if views.len() > 1 && views.iter().any(|action| matches!(action, MenuAction::Command { enabled: true, .. })) {
             actions.push(MenuAction::Separator);
-            actions.push(MenuAction::Submenu { title: "Views".into(), actions: views, checked: false });
+            actions.push(MenuAction::Submenu { title: crate::nls::localize("Views").into_owned(), actions: views, checked: false });
         }
     }
 
@@ -419,7 +419,7 @@ impl Workbench {
             .map(|(location, label)| command(&format!("{MOVE_CONTAINER_PREFIX}{}", location_code(location)), label.into()))
             .collect();
         actions.push(MenuAction::Separator);
-        actions.push(MenuAction::Submenu { title: "Move To".into(), actions: moves, checked: false });
+        actions.push(MenuAction::Submenu { title: crate::nls::localize("Move To").into_owned(), actions: moves, checked: false });
         if default != current || self.view_to_reset(container).is_some() {
             actions.push(command(RESET_LOCATION, "Reset Location".into()));
         }

@@ -382,7 +382,7 @@ impl Workbench {
                 let mut notification = Notification::new(Severity::Error, message);
                 notification.primary = vec![action("workbench.files.action.resolveConflict", "Compare"), action("workbench.files.action.saveIgnoreModifiedSince", "Overwrite")];
                 let configure = Run::Command("workbench.action.openSettings".into(), vec![json!("files.saveConflictResolution")]);
-                notification.secondary = vec![Action { id: "workbench.files.action.configureSaveConflict".into(), label: "Configure".into(), run: configure }];
+                notification.secondary = vec![Action { id: "workbench.files.action.configureSaveConflict".into(), label: crate::nls::localize("Configure").into_owned(), run: configure }];
                 notification
             }
             error => {

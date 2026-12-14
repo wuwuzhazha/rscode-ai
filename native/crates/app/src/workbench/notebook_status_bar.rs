@@ -181,7 +181,7 @@ impl Workbench {
         let mut items = Vec::new();
         let display = match cell.kind == notebook::MARKUP {
             true => "markdown".to_owned(),
-            false if self.languages.id_by_name(&cell.language).is_some() => self.languages.name(&cell.language).to_owned(),
+            false if self.languages.id_by_name(&cell.language).is_some() => crate::nls::localize(self.languages.name(&cell.language)).into_owned(),
             false => {
                 items.push(json!({
                     "text": "$(dialog-warning)",
@@ -257,7 +257,7 @@ impl Workbench {
                 true => format!("({language}) - Current Language"),
                 false => format!("({language})"),
             };
-            let item = Item { description: Some(description), language_icon: Some(language.clone()), ..label_item(self.languages.name(&language)) };
+            let item = Item { description: Some(description), language_icon: Some(language.clone()), ..label_item(&crate::nls::localize(self.languages.name(&language))) };
             let pick = StatusPick::CellLanguage { notebook: key.to_owned(), handle, language: Some(language.clone()) };
             match language == "markdown" || language == cell.language {
                 true => top.push((Entry::Item(item), pick)),

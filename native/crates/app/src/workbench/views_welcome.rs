@@ -35,23 +35,23 @@ fn workbench_contents(view: &str) -> Vec<ViewContent> {
     let content = |content: String, when: &str, group: Option<&str>| ViewContent { content, when: Some(when.into()), precondition: None, group: group.map(str::to_owned), order: group.map(|_| 1.) };
     match view {
         EXPLORER_EMPTY_VIEW => vec![
-            content("You have not yet added a folder to the workspace.\n[Open Folder](command:workbench.action.addRootFolder)".into(), "workbenchState == 'workspace' && openFolderWorkspaceSupport", Some("2_open")),
+            content(crate::default_settings::localize_setting_text("You have not yet added a folder to the workspace.\n[Open Folder](command:workbench.action.addRootFolder)"), "workbenchState == 'workspace' && openFolderWorkspaceSupport", Some("2_open")),
             content(
-                "You have not yet opened a folder.\n[Open Folder](command:workbench.action.files.openFolderViaWorkspace)\n[Open Recent](command:workbench.action.openRecent)".into(),
+                crate::default_settings::localize_setting_text("You have not yet opened a folder.\n[Open Folder](command:workbench.action.files.openFolderViaWorkspace)\n[Open Recent](command:workbench.action.openRecent)"),
                 "workbenchState == 'workspace' && !openFolderWorkspaceSupport",
                 Some("2_open"),
             ),
             content(
-                format!("You have not yet opened a folder.\n{OPEN_FOLDER}\nOpening a folder will close all currently open editors. To keep them open, [add a folder](command:workbench.action.addRootFolder) instead."),
+                crate::default_settings::localize_setting_text(&format!("You have not yet opened a folder.\n{OPEN_FOLDER}\nOpening a folder will close all currently open editors. To keep them open, [add a folder](command:workbench.action.addRootFolder) instead.")),
                 "editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)",
                 Some("2_open"),
             ),
-            content(format!("You have not yet opened a folder.\n{OPEN_FOLDER}"), "!editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)", Some("2_open")),
+            content(crate::default_settings::localize_setting_text(&format!("You have not yet opened a folder.\n{OPEN_FOLDER}")), "!editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)", Some("2_open")),
         ],
         SCM_VIEW => vec![
-            content("No source control providers registered.".into(), "default", None),
-            content("None of the registered source control providers work in Restricted Mode.".into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
-            content("[Manage Workspace Trust](command:workbench.trust.manage)".into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
+            content(crate::nls::localize("No source control providers registered.").into_owned(), "default", None),
+            content(crate::nls::localize("None of the registered source control providers work in Restricted Mode.").into_owned(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
+            content(crate::default_settings::localize_setting_text("[Manage Workspace Trust](command:workbench.trust.manage)"), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
         ],
         _ => Vec::new(),
     }

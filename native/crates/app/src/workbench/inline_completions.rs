@@ -936,7 +936,7 @@ impl Workbench {
             .rounded(px(4.))
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
-            .child(self.hover_target("inline-suggestion-more-hover", HoverContent::Text("More Actions...".into()), HoverOptions::action_item()))
+            .child(self.hover_target("inline-suggestion-more-hover", HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::action_item()))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 // The list's commands carry their own arguments: each runs as a command of its own.

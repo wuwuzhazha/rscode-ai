@@ -200,7 +200,7 @@ impl Workbench {
                 .cursor_pointer()
                 .child(self.icon("unfold", 16., 16., self.color("diffEditor.unchangedRegionForeground")))
                 .hover(|link| link.text_color(self.color("editorLink.activeForeground")))
-                .child(self.hover_target(id("unfold-hover"), HoverContent::Text("Show Unchanged Region".into()), HoverOptions::mouse()))
+                .child(self.hover_target(id("unfold-hover"), HoverContent::Text(crate::nls::localize("Show Unchanged Region").into_owned()), HoverOptions::mouse()))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |workbench, _: &MouseDownEvent, _, cx| {
@@ -212,7 +212,7 @@ impl Workbench {
             let label = div()
                 .id(id("label"))
                 .child(format!("{hidden_count} hidden lines"))
-                .child(self.hover_target(id("label-hover"), HoverContent::Text("Double click to unfold".into()), HoverOptions::mouse()))
+                .child(self.hover_target(id("label-hover"), HoverContent::Text(crate::nls::localize("Double click to unfold").into_owned()), HoverOptions::mouse()))
                 .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, _, cx| {
                     if event.click_count() == 2 {
                         workbench.change_unchanged_regions(|input| input.unchanged[index].show_all(), cx);

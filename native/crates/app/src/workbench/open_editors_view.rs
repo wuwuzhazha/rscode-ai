@@ -106,7 +106,7 @@ impl Workbench {
         }
         ViewPane {
             id: OPEN_EDITORS_VIEW,
-            title: "Open Editors".into(),
+            title: crate::nls::localize("Open Editors").into_owned(),
             description: None,
             actions: Some(self.open_editors_title_actions(window, cx).into_any_element()),
             draws_more: false,
@@ -248,7 +248,7 @@ impl Workbench {
             .bg(self.color("badge.background"))
             .text_color(self.color("badge.foreground"))
             .child(format!("{count} unsaved"))
-            .child(self.hover_target("open-editors-dirty-count-hover", HoverContent::Text("Open Unsaved Editor".into()), HoverOptions::element()))
+            .child(self.hover_target("open-editors-dirty-count-hover", HoverContent::Text(crate::nls::localize("Open Unsaved Editor").into_owned()), HoverOptions::element()))
             .on_click(cx.listener(|workbench, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
                 workbench.open_first_dirty_editor(window, cx);

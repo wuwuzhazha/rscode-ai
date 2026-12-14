@@ -409,7 +409,7 @@ impl Workbench {
             .rounded(px(4.))
             .text_color(foreground)
             .hover(|button| button.bg(self.color("list.hoverBackground")))
-            .child("Reset to default")
+            .child(crate::nls::localize("Reset to default").into_owned())
             .on_click(cx.listener(|workbench, _, window, cx| workbench.select_icon(None, window, cx)));
         let container = div()
             .mx(px(15.))
@@ -460,7 +460,7 @@ impl Workbench {
             icons = icons.track_focus(focus);
         }
         if picker.rendered.is_empty() {
-            icons = icons.child("No results");
+            icons = icons.child(crate::nls::localize("No results").into_owned());
         }
         for (index, &icon) in picker.rendered.iter().enumerate() {
             let is_current = current.as_deref() == Some(icon);
@@ -495,10 +495,10 @@ impl Workbench {
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
             .child(super::output_view::bounds_tracker(bounds))
-            .child(self.hover_target("profile-icon-hover", super::hover::HoverContent::Text("Click to change icon".into()), HoverOptions::element()))
+            .child(self.hover_target("profile-icon-hover", super::hover::HoverContent::Text(crate::nls::localize("Click to change icon").into_owned()), HoverOptions::element()))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |workbench, _, window, cx| workbench.show_icon_select_box(target.clone(), window, cx)));
-        div().flex().items_center().line_height(px(22.)).child(button).child(div().mt(px(-1.)).opacity(0.9).child("Profile icon to be shown in the activity bar"))
+        div().flex().items_center().line_height(px(22.)).child(button).child(div().mt(px(-1.)).opacity(0.9).child(crate::nls::localize("Profile icon to be shown in the activity bar").into_owned()))
     }
 }
 

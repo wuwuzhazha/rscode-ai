@@ -68,7 +68,7 @@ impl Workbench {
     /// the toolbar's `contextMenu: MenuId.TitleBarContext` toggles.
     pub(super) fn show_command_center_context_menu(&mut self, pointer: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let context = self.title_bar_context(window);
-        let configure_keybinding = MenuAction::Command { id: format!("configureKeybinding/{QUICK_OPEN_WITH_MODES}"), title: "Configure Keybinding".into(), enabled: true, checked: false, alt: None };
+        let configure_keybinding = MenuAction::Command { id: format!("configureKeybinding/{QUICK_OPEN_WITH_MODES}"), title: crate::nls::localize("Configure Keybinding").into_owned(), enabled: true, checked: false, alt: None };
         let mut actions = vec![configure_keybinding, MenuAction::Separator];
         actions.extend(menu_actions(&self.menus, MenuId::TitleBarContext, &context));
         self.show_context_menu_actions(actions, &context, Bounds { origin: pointer, size: Size::default() }, Vec::new(), window, cx);

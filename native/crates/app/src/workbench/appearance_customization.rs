@@ -20,7 +20,7 @@ mod tests;
 const ITEM_ID: &str = "appearanceCustomization.appearance";
 
 pub(super) fn item() -> MenuAction {
-    MenuAction::Command { id: ITEM_ID.into(), title: "Appearance".into(), enabled: true, checked: false, alt: None }
+    MenuAction::Command { id: ITEM_ID.into(), title: crate::nls::localize("Appearance").into_owned(), enabled: true, checked: false, alt: None }
 }
 
 pub(super) fn is_item(action: &MenuAction) -> bool {

@@ -122,7 +122,7 @@ impl Workbench {
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(canvas(move |element_bounds, _, _| measured.set(element_bounds), |_, _, _, _| {}).absolute().size_full())
-                .child(self.hover_target(gpui::SharedString::from(format!("notebook-output-more-hover-{output_id}")), HoverContent::Text("More Actions...".into()), HoverOptions::mouse()))
+                .child(self.hover_target(gpui::SharedString::from(format!("notebook-output-more-hover-{output_id}")), HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::mouse()))
                 .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.show_output_menu(tab, handle, &output_id, bounds.get(), window, cx)));
             toolbars.push(toolbar);
         }
@@ -162,7 +162,7 @@ impl Workbench {
             .filter(|action| copy || !matches!(action, MenuAction::Command { id, .. } if id == COPY_OUTPUT))
             .collect();
         if presentations.len() > 1 {
-            actions.insert(0, MenuAction::Command { id: PICK_MIMETYPE.into(), title: "Change Presentation".into(), enabled: true, checked: false, alt: None });
+            actions.insert(0, MenuAction::Command { id: PICK_MIMETYPE.into(), title: crate::nls::localize("Change Presentation").into_owned(), enabled: true, checked: false, alt: None });
         }
         actions
     }
@@ -259,7 +259,7 @@ impl Workbench {
         }
         let install = presentations.len() as i64;
         if presentations.iter().any(|(mime, renderer)| renderer.is_none() && JUPYTER_RENDERER_MIMETYPES.contains(&mime.as_str())) {
-            unsupported.push(Entry::Item(Item { handle: install, label: "Install additional renderers from the marketplace".into(), ..Default::default() }));
+            unsupported.push(Entry::Item(Item { handle: install, label: crate::nls::localize("Install additional renderers from the marketplace").into_owned(), ..Default::default() }));
         }
         items.push(Entry::Separator(None));
         items.extend(unsupported);

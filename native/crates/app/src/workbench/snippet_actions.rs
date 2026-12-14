@@ -215,7 +215,7 @@ impl Workbench {
         let mut entries = Vec::new();
         for (handle, (language, snippet)) in all.iter().enumerate() {
             if handle == 0 || all[handle - 1].0 != *language {
-                entries.push(Entry::Separator(Some(self.languages.name(language).to_owned())));
+                entries.push(Entry::Separator(Some(crate::nls::localize(self.languages.name(language)).into_owned())));
             }
             let label = if snippet.prefix.is_empty() { &snippet.name } else { &snippet.prefix };
             let detail = (!snippet.description.is_empty()).then(|| snippet.description.clone());

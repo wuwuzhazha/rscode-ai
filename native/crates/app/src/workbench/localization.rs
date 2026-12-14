@@ -25,6 +25,13 @@ pub struct LanguageItem {
     pub gallery: Option<GalleryExtension>,
 }
 
+/// The pack's text of a port call that mirrors one upstream `localize` in the localization modules: the module and
+/// key are the upstream call's (`localizationsActions#installed`), so the pack translates it; a locale without text
+/// keeps the English.
+fn localization_text(call: &str, english: &str) -> String {
+    crate::nls::localize_key(Some(call), english).into_owned()
+}
+
 impl Workbench {
     pub(super) fn register_localization_commands(&mut self) {
         self.commands.register("workbench.action.configureLocale", |workbench, _, window, cx| {
@@ -61,10 +68,10 @@ impl Workbench {
     fn configure_display_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let installed = installed_languages(&language_packs::read_language_packs(&self.user_data()));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Display Language".into());
+        input.placeholder = Some(localization_text("vs/workbench/contrib/localization/common/localizationsActions#chooseLocale", "Select Display Language"));
         input.match_on_description = true;
         input.busy = true;
-        input.set_items(language_entries(&installed, 0, "Installed"));
+        input.set_items(language_entries(&installed, 0, &localization_text("vs/workbench/contrib/localization/common/localizationsActions#installed", "Installed")));
         let id = self.quick_inputs.add(input, Owner::DisplayLanguage(installed.clone()));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -79,8 +86,8 @@ impl Workbench {
             let _ = workbench.update_in(cx, |workbench, window, cx| {
                 let Some(Owner::DisplayLanguage(items)) = workbench.quick_inputs.owner_mut(id) else { return };
                 let new: Vec<LanguageItem> = available.into_iter().filter(|language| !items.iter().any(|installed| installed.locale == language.locale)).collect();
-                let mut entries = language_entries(items, 0, "Installed");
-                entries.extend(language_entries(&new, items.len(), "Available"));
+                let mut entries = language_entries(items, 0, &localization_text("vs/workbench/contrib/localization/common/localizationsActions#installed", "Installed"));
+                entries.extend(language_entries(&new, items.len(), &localization_text("vs/workbench/contrib/localization/common/localizationsActions#available", "Available")));
                 items.extend(new);
                 let Some(input) = workbench.quick_inputs.get_mut(id) else { return };
                 input.set_items(entries);
@@ -127,7 +134,7 @@ impl Workbench {
         if !gallery.publisher.eq_ignore_ascii_case("ms-ceintl") {
             return self.search_extensions(&format!("@id:{}", gallery.id), window, cx);
         }
-        let mut progress = Notification::new(Severity::Info, format!("Installing {} language support...", item.label));
+        let mut progress = Notification::new(Severity::Info, crate::nls::localize_format(Some("vs/workbench/services/localization/electron-browser/localeService#installing"), "Installing {0} language support...", &[item.label.clone()]));
         progress.progress = Some(Progress { infinite: true, ..Progress::default() });
         let key = self.notify(progress);
         let installed = self.install_from_gallery(gallery.id.clone(), None, false, Some(gallery.store.clone()), cx);
@@ -175,9 +182,11 @@ impl Workbench {
 
     /// `showRestartDialog`.
     fn restart_dialog(&self, language: &str, window: &mut Window, cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<(usize, bool)> {
-        let message = format!("Restart RSCode to switch to {language}?");
-        let detail = format!("To change the display language to {language}, RSCode needs to restart.");
-        dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, Some(&detail), &["Restart", "Cancel"], None, cx)
+        let message = crate::nls::localize_format(Some("vs/workbench/services/localization/electron-browser/localeService#restartDisplayLanguageMessage1"), "Restart {0} to switch to {1}?", &["RSCode".into(), language.into()]);
+        let detail = crate::nls::localize_format(Some("vs/workbench/services/localization/electron-browser/localeService#restartDisplayLanguageDetail1"), "To change the display language to {0}, {1} needs to restart.", &[language.into(), "RSCode".into()]);
+        let restart = localization_text("vs/workbench/services/localization/electron-browser/localeService#restart", "Restart");
+        let cancel = localization_text("vs/platform/dialogs/common/dialogs#cancelButton", "Cancel");
+        dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, Some(&detail), &[&restart, &cancel], None, cx)
     }
 
     /// `writeLocaleValue` into argv.json.
@@ -206,7 +215,7 @@ fn installed_languages(packs: &serde_json::Map<String, Value>) -> Vec<LanguageIt
 }
 
 fn english() -> LanguageItem {
-    LanguageItem { locale: "en".into(), label: "English".into(), extension_id: None, gallery: None }
+    LanguageItem { locale: "en".into(), label: crate::nls::localize("English").into_owned(), extension_id: None, gallery: None }
 }
 
 /// `getAvailableLanguages`: the gallery's packs with a localized language and an `lp-` tag, then English.
@@ -234,13 +243,13 @@ fn language_entries(items: &[LanguageItem], first_handle: usize, separator: &str
     for (index, item) in items.iter().enumerate() {
         let mut description = (item.label != item.locale).then(|| format!("({})", item.locale));
         if item.locale.eq_ignore_ascii_case(current) {
-            *description.get_or_insert_default() += " (Current)";
+            *description.get_or_insert_default() += if crate::nls::simplified_chinese() { "（当前）" } else { " (Current)" };
         }
         if let Some(count) = item.gallery.as_ref().map(|gallery| gallery.install_count).filter(|count| *count > 0.) {
             *description.get_or_insert_default() += &format!(" $(cloud-download) {}", install_count_label(count));
         }
         let buttons = match &item.extension_id {
-            Some(_) => vec![Button { handle: 0, codicon: Some("info".into()), tooltip: Some("More Info".into()), ..Button::default() }],
+            Some(_) => vec![Button { handle: 0, codicon: Some("info".into()), tooltip: Some(localization_text("vs/workbench/contrib/localization/common/localizationsActions#moreInfo", "More Info")), ..Button::default() }],
             None => Vec::new(),
         };
         entries.push(Entry::Item(Item { handle: (first_handle + index) as i64, label: item.label.clone(), description, buttons, ..Item::default() }));

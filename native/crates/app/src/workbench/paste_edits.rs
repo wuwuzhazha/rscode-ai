@@ -651,7 +651,7 @@ fn paste_edit(handle: Option<u64>, dto: &Value) -> PasteEdit {
 fn default_text_edit(text: &str) -> PasteEdit {
     PasteEdit {
         handle: None,
-        title: "Insert Plain Text".into(),
+        title: crate::nls::localize("Insert Plain Text").into_owned(),
         kind: Some(TEXT_KIND.into()),
         insert_text: json!(text),
         additional_edit: Value::Null,

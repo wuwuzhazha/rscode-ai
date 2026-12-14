@@ -317,7 +317,7 @@ impl Workbench {
                 .debug_selector(move || id.into())
                 .flex_none()
                 .role(gpui::Role::Button)
-                .aria_label("Copy")
+                .aria_label(crate::nls::localize("Copy").into_owned())
                 .mt(px(-2.))
                 .cursor_pointer()
                 .opacity(0.)
@@ -433,7 +433,7 @@ fn tooltip_content(state: &State, mode: &str) -> TooltipContent {
                 DisablementReason::MissingConfiguration => ("Updates are disabled because no update URL is configured.", Some("info")),
             }),
         ),
-        State::Idle { error: Some(error), .. } => TooltipContent { title: "Update Error".into(), message: Some((error.clone(), Some("error"))), progress: None },
+        State::Idle { error: Some(error), .. } => TooltipContent { title: crate::nls::localize("Update Error").into_owned(), message: Some((error.clone(), Some("error"))), progress: None },
         State::Idle { not_available: true, .. } => content("No Update Available", Some(("There are no updates currently available.", Some("info")))),
         State::Idle { .. } => content(
             "Up to Date",
@@ -455,7 +455,7 @@ fn tooltip_content(state: &State, mode: &str) -> TooltipContent {
                 speed: download_speed(*downloaded_bytes, elapsed).map(|speed| format!("{}/s", format_bytes(speed))).unwrap_or_default(),
                 time_remaining: time_remaining(*downloaded_bytes, *total, elapsed).filter(|seconds| *seconds > 0).map(|seconds| format!("~{} remaining", format_time_remaining(seconds))).unwrap_or_default(),
             };
-            TooltipContent { title: "Downloading Update".into(), message: None, progress: Some(progress) }
+            TooltipContent { title: crate::nls::localize("Downloading Update").into_owned(), message: None, progress: Some(progress) }
         }
         State::Downloading { .. } => content("Downloading Update", Some(("Downloading update, please wait...", None))),
         State::Downloaded { .. } => content("Update is Ready to Install", None),

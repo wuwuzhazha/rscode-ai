@@ -477,7 +477,7 @@ impl Workbench {
                 cx.stop_propagation();
                 workbench.show_testing_filter_menu(bounds.get(), window, cx);
             }));
-        let look = InputLook { password: false, placeholder: Some("Filter (e.g. text, !exclude, @tag)".into()), focused };
+        let look = InputLook { password: false, placeholder: Some(crate::nls::localize("Filter (e.g. text, !exclude, @tag)").into_owned()), focused };
         let input = div()
             .relative()
             .flex_1()

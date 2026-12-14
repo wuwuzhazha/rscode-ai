@@ -799,7 +799,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|button| button.bg(self.color("button.secondaryHoverBackground")))
             .child(self.icon("drop-down-button", 16., 16., self.color("button.secondaryForeground")))
-            .child(self.hover_target("comment-additional-dropdown-hover", HoverContent::Text("More Actions...".into()), HoverOptions::mouse()))
+            .child(self.hover_target("comment-additional-dropdown-hover", HoverContent::Text(crate::nls::localize("More Actions...").into_owned()), HoverOptions::mouse()))
             .child(canvas(move |element, _, _| measured.set(element), |_, _, _, _| ()).absolute().inset_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |workbench, _, window, cx| workbench.show_context_menu_actions(actions.clone(), &context, bounds.get(), vec![argument.clone()], window, cx)));

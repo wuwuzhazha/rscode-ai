@@ -703,7 +703,7 @@ impl Workbench {
                 cx.stop_propagation();
                 workbench.show_notebook_find_filters(event.position, window, cx);
             }))
-            .child(self.hover_target("notebook-find-filters-hover", super::HoverContent::Text("Find Filters".into()), super::HoverOptions::mouse()));
+            .child(self.hover_target("notebook-find-filters-hover", super::HoverContent::Text(crate::nls::localize("Find Filters").into_owned()), super::HoverOptions::mouse()));
         let state = &find.state;
         let find_controls = div()
             .flex()

@@ -340,6 +340,9 @@ impl Workbench {
         let mut index = 0;
         for action in menu_actions(&self.menus, MenuId::MenubarMainMenu, &context) {
             let MenuAction::Submenu { title, .. } = action else { continue };
+            // electron-main/menubar.ts labels the top-level menus with its own keys (top_level_label, the macOS
+            // native bar's path); the custom bar renders the same labels on Windows and Linux.
+            let title = top_level_label(&title);
             let group: SharedString = format!("menubar-{index}").into();
             let highlighted = self.menubar_focus.highlighted(index);
             let label = match self.menubar_focus.show_mnemonics {
@@ -595,6 +598,9 @@ fn native_label(title: &str) -> String {
 
 /// The label electron-main/menubar.ts gives a top-level menu, by the menu's English title.
 fn top_level_label(title: &str) -> String {
+    // The registry keeps the mnemonics in the titles (`&&File`); the keys match the bare title.
+    let bare = mnemonic_menu_label(title);
+    let title = bare.as_str();
     let key = match title {
         "File" => "mFile",
         "Edit" => "mEdit",

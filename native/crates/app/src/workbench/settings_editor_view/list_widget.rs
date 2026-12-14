@@ -78,32 +78,44 @@ enum Widget {
 }
 
 struct Strings {
-    delete: &'static str,
-    edit: &'static str,
-    add: &'static str,
-    placeholder: &'static str,
-    sibling_placeholder: &'static str,
+    delete: String,
+    edit: String,
+    add: String,
+    placeholder: String,
+    sibling_placeholder: String,
 }
 
 /// `getLocalizedStrings` of each widget.
 fn strings(widget: Widget) -> Strings {
     match widget {
-        Widget::List => Strings { delete: "Remove Item", edit: "Edit Item", add: "Add Item", placeholder: "Item...", sibling_placeholder: "Sibling..." },
+        Widget::List => Strings {
+            delete: crate::nls::localize("Remove Item").into_owned(),
+            edit: crate::nls::localize("Edit Item").into_owned(),
+            add: crate::nls::localize("Add Item").into_owned(),
+            placeholder: crate::nls::localize("Item...").into_owned(),
+            sibling_placeholder: crate::nls::localize("Sibling...").into_owned(),
+        },
         Widget::Exclude => Strings {
-            delete: "Remove Exclude Item",
-            edit: "Edit Exclude Item",
-            add: "Add Pattern",
-            placeholder: "Exclude Pattern...",
-            sibling_placeholder: "When Pattern Is Present...",
+            delete: crate::nls::localize("Remove Exclude Item").into_owned(),
+            edit: crate::nls::localize("Edit Exclude Item").into_owned(),
+            add: crate::nls::localize("Add Pattern").into_owned(),
+            placeholder: crate::nls::localize("Exclude Pattern...").into_owned(),
+            sibling_placeholder: crate::nls::localize("When Pattern Is Present...").into_owned(),
         },
         Widget::Include => Strings {
-            delete: "Remove Include Item",
-            edit: "Edit Include Item",
-            add: "Add Pattern",
-            placeholder: "Include Pattern...",
-            sibling_placeholder: "When Pattern Is Present...",
+            delete: crate::nls::localize("Remove Include Item").into_owned(),
+            edit: crate::nls::localize("Edit Include Item").into_owned(),
+            add: crate::nls::localize("Add Pattern").into_owned(),
+            placeholder: crate::nls::localize("Include Pattern...").into_owned(),
+            sibling_placeholder: crate::nls::localize("When Pattern Is Present...").into_owned(),
         },
-        Widget::Object => Strings { delete: "Remove Item", edit: "Edit Item", add: "Add Item", placeholder: "Key", sibling_placeholder: "Value" },
+        Widget::Object => Strings {
+            delete: crate::nls::localize("Remove Item").into_owned(),
+            edit: crate::nls::localize("Edit Item").into_owned(),
+            add: crate::nls::localize("Add Item").into_owned(),
+            placeholder: crate::nls::localize("Key").into_owned(),
+            sibling_placeholder: crate::nls::localize("Value").into_owned(),
+        },
     }
 }
 
@@ -183,7 +195,7 @@ impl Workbench {
             rows.push(self.list_edit_row(index, widget, window, cx));
         }
         let add_button = (show_add && !adding).then(|| {
-            text_button(self, strings(widget).add, true)
+            text_button(self, &strings(widget).add, true)
                 .id(("setting-list-add", index))
                 .self_start()
                 .mt(px(4.))
@@ -218,8 +230,8 @@ impl Workbench {
             .pr(px(4.))
             .font_weight(gpui::FontWeight::BOLD)
             .bg(odd_row_background())
-            .child(div().w(gpui::relative(0.4)).ml(px(4.)).mr(px(3.)).line_height(px(ROW_HEIGHT)).child("Item"))
-            .child(div().w(gpui::relative(0.6)).line_height(px(ROW_HEIGHT)).child("Value"))
+            .child(div().w(gpui::relative(0.4)).ml(px(4.)).mr(px(3.)).line_height(px(ROW_HEIGHT)).child(crate::nls::localize("Item").into_owned()))
+            .child(div().w(gpui::relative(0.6)).line_height(px(ROW_HEIGHT)).child(crate::nls::localize("Value").into_owned()))
             .into_any_element()
     }
 
@@ -254,12 +266,12 @@ impl Workbench {
         let names = strings(widget);
         let mut actions: Vec<AnyElement> = Vec::new();
         if !read_only {
-            actions.push(self.list_action(index, row, "edit", names.edit, 4., cx));
+            actions.push(self.list_action(index, row, "edit", &names.edit, 4., cx));
             if widget == Widget::Object && item.resetable {
-                actions.push(self.list_action(index, row, "discard", "Reset Item", 2., cx));
+                actions.push(self.list_action(index, row, "discard", &crate::nls::localize("Reset Item").into_owned(), 2., cx));
             }
             if widget != Widget::Object || item.removable {
-                actions.push(self.list_action(index, row, "close", names.delete, 2., cx));
+                actions.push(self.list_action(index, row, "close", &names.delete, 2., cx));
             }
         }
         let title = row_title(widget, item);
@@ -295,7 +307,7 @@ impl Workbench {
     }
 
     /// `.monaco-action-bar .action-label` of a row: a 16x20 codicon button.
-    fn list_action(&self, index: usize, row: usize, icon: &'static str, tooltip: &'static str, margin_right: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn list_action(&self, index: usize, row: usize, icon: &'static str, tooltip: &str, margin_right: f32, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id(icon)
             .w(px(20.))
@@ -312,7 +324,7 @@ impl Workbench {
                 "discard" => workbench.apply_list_edit(index, ListEdit::Reset { index: row }, window, cx),
                 _ => workbench.apply_list_edit(index, ListEdit::Remove { index: row }, window, cx),
             }))
-            .child(self.hover_target(("setting-list-action", row), super::super::hover::HoverContent::Text(tooltip.into()), super::super::hover::HoverOptions::mouse()))
+            .child(self.hover_target(("setting-list-action", row), super::super::hover::HoverContent::Text(tooltip.to_string()), super::super::hover::HoverOptions::mouse()))
             .into_any_element()
     }
 
@@ -329,17 +341,17 @@ impl Workbench {
             (_, Some(_)) => gpui::relative(0.6),
             (_, None) => gpui::relative(1.),
         };
-        row = row.child(div().flex_none().w(key_width).mr(px(4.)).child(self.list_field(true, &key_field, names.placeholder, window, cx)));
+        row = row.child(div().flex_none().w(key_width).mr(px(4.)).child(self.list_field(true, &key_field, &names.placeholder, window, cx)));
         if let Some(value_field) = &value_field {
-            let placeholder = names.sibling_placeholder;
+            let placeholder = names.sibling_placeholder.as_str();
             row = row.child(div().flex_1().min_w_0().when(widget != Widget::Object, |cell| cell.max_w(px(320.)).mr(px(4.))).child(self.list_field(false, value_field, placeholder, window, cx)));
         }
-        let ok = text_button(self, "OK", true)
+        let ok = text_button(self, &crate::nls::localize("OK").into_owned(), true)
             .id("setting-list-ok")
             .mx(px(4.))
             .when(!ok_enabled, |button| button.opacity(0.4))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.commit_list_edit(index, window, cx)));
-        let cancel = text_button(self, "Cancel", false).id("setting-list-cancel").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.cancel_list_edit(window, cx)));
+        let cancel = text_button(self, &crate::nls::localize("Cancel").into_owned(), false).id("setting-list-cancel").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.cancel_list_edit(window, cx)));
         row.child(ok).child(cancel).into_any_element()
     }
 
@@ -799,7 +811,7 @@ fn odd_row_background() -> Rgba {
 }
 
 /// A `monaco-text-button` with the default button styles, primary or secondary.
-fn text_button(workbench: &Workbench, label: &'static str, primary: bool) -> gpui::Div {
+fn text_button(workbench: &Workbench, label: &str, primary: bool) -> gpui::Div {
     let (background, foreground, hover) = match primary {
         true => ("button.background", "button.foreground", "button.hoverBackground"),
         false => ("button.secondaryBackground", "button.secondaryForeground", "button.secondaryHoverBackground"),
@@ -819,6 +831,6 @@ fn text_button(workbench: &Workbench, label: &'static str, primary: bool) -> gpu
         .border_color(workbench.theme.color(if primary { "button.border" } else { "button.secondaryBorder" }).unwrap_or(gpui::transparent_black().into()))
         .hover(move |button| button.bg(hover_color))
         .whitespace_nowrap()
-        .child(label)
+        .child(label.to_owned())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }

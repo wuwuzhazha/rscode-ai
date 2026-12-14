@@ -569,7 +569,7 @@ impl Workbench {
                 cx.stop_propagation();
                 workbench.evaluate_lazy_row(&session, parent_reference, &name, &row_key, window, cx);
             }))
-            .child(self.hover_target(gpui::SharedString::from(format!("{key}/lazy-hover")), super::hover::HoverContent::Text("Click to expand".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target(gpui::SharedString::from(format!("{key}/lazy-hover")), super::hover::HoverContent::Text(crate::nls::localize("Click to expand").into_owned()), super::hover::HoverOptions::mouse()))
             .into_any_element()
     }
 
@@ -800,7 +800,7 @@ impl Workbench {
                     let row = self
                         .debug_row(format!("more/{}/{}", session.id, thread.id), frame_depth, None, false, list_focused, cx)
                         .text_color(self.color("textLink.foreground"))
-                        .child("Load More Stack Frames")
+                        .child(crate::nls::localize("Load More Stack Frames").into_owned())
                         .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.fetch_more_frames(&session_id, thread_id, cx)));
                     rows.push((row.into_any_element(), frame_depth, false));
                 }

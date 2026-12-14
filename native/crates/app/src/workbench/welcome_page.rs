@@ -2,6 +2,7 @@
 //! (media/gettingStarted.css), its categories and details slides, the step media of gettingStartedDetailsRenderer.ts
 //! in a webview, the walkthrough commands, and the progress events gettingStartedService.ts listens to.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,12 @@ use crate::recently_opened;
 use crate::theme::ThemeKind;
 use crate::walkthroughs::{self, Icon, LinkedText, Media, Node, StartupEditor, ThemePaths, Walkthrough, Walkthroughs};
 use crate::webview::{self, Webview, WebviewEvent};
+
+/// The Welcome page's own `localize` calls: gettingStarted.ts keys the page's headers, start entries and
+/// checkbox, and the pack's text reads by call, not by the index's first module translating the message.
+fn getting_started<'a>(key: &str, english: &'a str) -> Cow<'a, str> {
+    crate::nls::localize_key(Some(&format!("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted#{key}")), english)
+}
 
 /// `Schemas.walkThrough`, the scheme of `GettingStartedInput.RESOURCE` and of the Editor Playground.
 pub const WALKTHROUGH_SCHEME: &str = "walkThrough";
@@ -247,15 +254,17 @@ impl Workbench {
     pub(super) fn walkthrough_editor_name(&self, path: &Path) -> String {
         // editorWalkThrough.ts `inputOptions.name`.
         if path == self.playground_path() {
-            return "Editor Playground".into();
+            // editorWalkThrough.ts `inputOptions.name`.
+            return crate::nls::localize_key(Some("vs/workbench/contrib/welcomeWalkthrough/browser/editor/editorWalkThrough#editorWalkThrough.title"), "Editor Playground").into_owned();
         }
         if path != Path::new(GETTING_STARTED_PATH) {
             return path.to_string_lossy().into_owned();
         }
         let title = self.welcome.category.as_deref().and_then(|id| self.welcome.model.as_ref()?.get(id)).map(|walkthrough| walkthrough.page_title.clone());
         match title {
-            Some(title) => format!("Walkthrough: {title}"),
-            None => "Welcome".into(),
+            // gettingStartedInput.ts `walkthroughPageTitle` and `getStarted`.
+            Some(title) => crate::nls::localize_format(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStartedInput#walkthroughPageTitle"), "Walkthrough: {0}", &[title]),
+            None => crate::nls::localize_key(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStartedInput#getStarted"), "Welcome").into_owned(),
         }
     }
 
@@ -644,7 +653,7 @@ impl Workbench {
             .collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = placeholder.map(Into::into);
-        input.title = title.map(Into::into);
+        input.title = title.map(|title| getting_started("pickWalkthroughs", title).into_owned());
         input.match_on_description = true;
         input.match_on_detail = true;
         input.set_items(items);
@@ -762,7 +771,7 @@ impl Workbench {
             .justify_end()
             .overflow_hidden()
             .child(div().pt(px(5.)).text_size(px(35.1)).line_height(px(42.)).whitespace_nowrap().child(crate::product::name_long()))
-            .child(div().mt(px(10.92)).mb(px(18.2)).text_size(px(18.2)).line_height(px(25.48)).text_color(self.color("descriptionForeground")).child("Editing evolved"));
+            .child(div().mt(px(10.92)).mb(px(18.2)).text_size(px(18.2)).line_height(px(25.48)).text_color(self.color("descriptionForeground")).child(crate::nls::localize_key(Some("rscode/i18n#editingEvolved"), "Editing evolved")));
         let footer = div().flex().justify_center().child(self.welcome_show_on_startup(cx));
         // media/gettingStarted.css `.gettingStartedCategoriesContainer`: columns 1fr 6fr 1fr 6fr 1fr, at most 1200px.
         // `height-constrained` hides the header; its `grid-template-areas` has rows of unequal length, which the browser
@@ -800,6 +809,7 @@ impl Workbench {
         div().id(id).cursor_pointer().text_color(self.color("textLink.foreground")).hover(move |link| link.text_color(active))
     }
 
+
     fn welcome_start_list(&self, context: &HashMap<String, Value>, cx: &mut Context<Self>) -> Div {
         let icon_color = self.color("textLink.foreground");
         let mut items = Vec::new();
@@ -810,13 +820,13 @@ impl Workbench {
                 div().id(SharedString::from(format!("welcome-start-item-{}", entry.id))).role(Role::ListItem).child(
                     self.welcome_link(SharedString::from(format!("welcome-start-{}", entry.id)))
                         .role(Role::Button)
-                        .aria_label(entry.title)
-                        .aria_description(format!("{} {shortcut}", entry.description).trim_end().to_owned())
+                        .aria_label(crate::nls::localize(entry.title))
+                        .aria_description(format!("{} {shortcut}", crate::nls::localize(entry.description)).trim_end().to_owned())
                         .m(px(2.))
                         .flex()
                         .items_center()
                         .child(self.icon(entry.icon, 28., 20., icon_color).w(px(28.)).justify_start())
-                        .child(entry.title)
+                        .child(crate::nls::localize(entry.title))
                         .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                             workbench.keep_welcome_page(window, cx);
                             workbench.run_step_command(command, window, cx);
@@ -825,7 +835,7 @@ impl Workbench {
                 .into_any_element(),
             );
         }
-        self.welcome_index_list("start", "Start", items).min_h(px(156.)).mb(px(16.))
+        self.welcome_index_list("start", &getting_started("start", "Start"), items).min_h(px(156.)).mb(px(16.))
     }
 
     /// `buildRecentlyOpenedList`: folders and workspaces other than this window's, `file` ones only.
@@ -891,10 +901,10 @@ impl Workbench {
                 div().child(
                     self.welcome_link("welcome-recent-more".into())
                         .role(Role::Button)
-                        .aria_label("More...")
+                        .aria_label(crate::nls::localize("More...").into_owned())
                         .aria_description(format!("Show All Recent Folders {shortcut}").trim_end().to_owned())
                         .m(px(2.))
-                        .child("More...")
+                        .child(crate::nls::localize("More...").into_owned())
                         .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
                             workbench.keep_welcome_page(window, cx);
                             drop(workbench.execute_command("workbench.action.openRecent", Vec::new(), window, cx));
@@ -908,27 +918,27 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_wrap()
-                    .child("You have no recent folders,\u{a0}")
-                    .child(self.welcome_link("welcome-recent-open-folder".into()).role(Role::Button).aria_label("open a folder").child("open a folder").on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
+                    .child(getting_started("noRecents", "You have no recent folders,"))
+                    .child(self.welcome_link("welcome-recent-open-folder".into()).role(Role::Button).aria_label(getting_started("openFolder", "open a folder")).child(getting_started("openFolder", "open a folder")).on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                         workbench.keep_welcome_page(window, cx);
                         drop(workbench.execute_command(open_folder, Vec::new(), window, cx));
                     })))
-                    .child("\u{a0}to start.")
+                    .child(getting_started("toStart", "to start."))
                     .into_any_element(),
             );
         }
-        self.welcome_index_list("recent", "Recent", items).mb(px(8.))
+        self.welcome_index_list("recent", &getting_started("recent", "Recent"), items).mb(px(8.))
     }
 
     fn welcome_walkthrough_list(&self, shown: &[&Walkthrough], some_hidden: bool, context: &HashMap<String, Value>, cx: &mut Context<Self>) -> Div {
         let mut items: Vec<AnyElement> = shown.iter().map(|walkthrough| self.walkthrough_tile(walkthrough, context, cx).into_any_element()).collect();
         if some_hidden {
-            items.push(div().child(self.welcome_link("welcome-walkthroughs-more".into()).role(Role::Button).aria_label("More...").child("More...").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
+            items.push(div().child(self.welcome_link("welcome-walkthroughs-more".into()).role(Role::Button).aria_label(getting_started("showAll", "More...")).child(getting_started("showAll", "More...")).on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
                 workbench.keep_welcome_page(window, cx);
                 workbench.show_walkthrough_picker(None, Some("Open Walkthrough..."), window, cx);
             }))).into_any_element());
         }
-        self.welcome_index_list("walkthroughs", "Walkthroughs", items)
+        self.welcome_index_list("walkthroughs", &getting_started("walkthroughs", "Walkthroughs"), items)
     }
 
     /// `renderGetttingStaredWalkthrough`: icon, title, badges, hide button, description and progress bar.
@@ -950,13 +960,13 @@ impl Workbench {
             .child(self.walkthrough_icon(&walkthrough.icon, featured))
             .child(div().my(px(4.)).font_weight(FontWeight::SEMIBOLD).overflow_hidden().text_ellipsis().whitespace_nowrap().child(walkthrough.title.clone()));
         if (new_entry || new_items) && !featured {
-            main = main.child(div().m(px(4.)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.)).whitespace_nowrap().bg(badge_background).text_color(badge_foreground).child(if new_entry { "New" } else { "Updated" }));
+            main = main.child(div().m(px(4.)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.)).whitespace_nowrap().bg(badge_background).text_color(badge_foreground).child(if new_entry { getting_started("new", "New") } else { getting_started("newItems", "Updated") }));
         }
         main = main.child(
             self.icon("close", 22., 16., self.foreground_or("icon.foreground"))
                 .id(SharedString::from(format!("welcome-hide-{}", walkthrough.id)))
                 .role(Role::Button)
-                .aria_label("Hide")
+                .aria_label(crate::nls::localize("Hide"))
                 .ml_auto()
                 .rounded(px(5.))
                 .cursor_pointer()
@@ -971,8 +981,8 @@ impl Workbench {
                 })),
         );
         let progress_label = match done == total {
-            true => format!("All {done} steps complete!"),
-            false => format!("{done} of {total} steps complete"),
+            true => crate::nls::localize_format(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted#gettingStarted.allStepsComplete"), "All {0} steps complete!", &[done.to_string()]),
+            false => crate::nls::localize_format(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted#gettingStarted.someStepsComplete"), "{0} of {1} steps complete", &[done.to_string(), total.to_string()]),
         };
         let progress = div()
             .id(SharedString::from(format!("welcome-progress-{}", walkthrough.id)))
@@ -991,6 +1001,8 @@ impl Workbench {
             .role(Role::Button)
             .aria_label(walkthrough.title.clone())
             .aria_description(walkthrough.description.clone())
+            // Upstream renders the tile's title and description as-is; the built-ins' texts the
+            // walkthroughs module already localized (walkthroughs.rs `built_in`).
             .relative()
             .overflow_hidden()
             .cursor_pointer()
@@ -1027,7 +1039,7 @@ impl Workbench {
         div()
             .id("welcome-show-on-startup")
             .role(Role::CheckBox)
-            .aria_label("Show welcome page on startup")
+            .aria_label(getting_started("welcomePage.showOnStartup", "Show welcome page on startup"))
             .aria_toggled(if checked { Toggled::True } else { Toggled::False })
             .cursor_pointer()
             .p(px(4.))
@@ -1047,7 +1059,7 @@ impl Workbench {
                     .justify_center()
                     .when(checked, |checkbox| checkbox.child(self.icon("check", 16., 16., self.foreground_or("checkbox.foreground")))),
             )
-            .child("Show welcome page on startup")
+            .child(getting_started("welcomePage.showOnStartup", "Show welcome page on startup"))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| {
                 workbench.update_setting(STARTUP_EDITOR_KEY, json!(if checked { "none" } else { "welcomePage" }));
                 cx.notify();
@@ -1069,11 +1081,16 @@ impl Workbench {
         let height = f32::from(size.height);
         let context = self.welcome_context(window);
         let step = self.welcome.step.as_deref().and_then(|id| walkthrough.steps.iter().find(|step| step.id == id));
-        let back_label = if self.welcome.first_launch { "Welcome" } else { "Go Back" };
+        // gettingStarted.ts reads `getStarted` on the first launch, `goBack` after.
+        let back_label = if self.welcome.first_launch {
+            crate::nls::localize_key(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStartedInput#getStarted"), "Welcome").into_owned()
+        } else {
+            crate::nls::localize_key(Some("vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted#goBack"), "Go Back").into_owned()
+        };
         let back = self
             .welcome_link("welcome-go-back".into())
             .role(Role::Button)
-            .aria_label(back_label)
+            .aria_label(back_label.clone())
             .absolute()
             .top(px(if semi_constrained || height <= 600. { -10. } else { 5. } + 10.))
             .left(px(if semi_constrained || height <= 600. { 0. } else { 40. } + 10.))
@@ -1182,24 +1199,24 @@ impl Workbench {
             .child(
                 self.welcome_link("welcome-mark-done".into())
                     .role(Role::Button)
-                    .aria_label("Mark Done")
+                    .aria_label(crate::nls::localize("Mark Done").into_owned())
                     .m(px(2.))
                     .flex()
                     .items_center()
                     .child(self.icon("check-all", 20., 16., link).mr(px(4.)))
-                    .child("Mark Done")
+                    .child(crate::nls::localize("Mark Done").into_owned())
                     .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.mark_all_done(window, cx))),
             )
             .when(has_next, |row| {
                 row.child(
                     self.welcome_link("welcome-next-section".into())
                         .role(Role::Button)
-                        .aria_label("Next Section")
+                        .aria_label(crate::nls::localize("Next Section").into_owned())
                         .ml_auto()
                         .my(px(2.))
                         .flex()
                         .items_center()
-                        .child("Next Section")
+                        .child(crate::nls::localize("Next Section").into_owned())
                         .child(self.icon("arrow-right", 22., 18., link).pl(px(4.)))
                         .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.next_section(window, cx))),
                 )

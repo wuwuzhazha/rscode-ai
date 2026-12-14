@@ -132,19 +132,24 @@ impl Workbench {
         }
         match self.search_editors.get(&editor.document().path).filter(|_| editor.document().scheme == SEARCH_EDITOR_SCHEME) {
             Some(search_editor) => search_editor_name(search_editor.backing_file.as_deref(), &search_editor.config.query),
-            None if editor.document().scheme == "untitled" => crate::untitled::name(editor, self.untitled_names_from_content()),
+            None if editor.document().scheme == "untitled" => crate::untitled::display(&crate::untitled::name(editor, self.untitled_names_from_content())),
             None if editor.document().scheme == super::local_history_actions::LOCAL_HISTORY_SCHEME => {
                 self.local_history_labels.get(&editor.document().path).cloned().unwrap_or_else(|| editor.document().name())
             }
             None if editor.document().scheme == super::extension_editor::EXTENSION_EDITOR_SCHEME => self.extension_editor_name(&editor.document().path),
             None if editor.document().scheme == super::welcome_page::WALKTHROUGH_SCHEME => self.walkthrough_editor_name(&editor.document().path),
-            None if editor.document().scheme == super::disassembly_view::DISASSEMBLY_SCHEME => "Disassembly".into(),
+            // disassemblyViewInput.ts `disassemblyInputName`.
+            None if editor.document().scheme == super::disassembly_view::DISASSEMBLY_SCHEME => {
+                crate::nls::localize_key(Some("vs/workbench/contrib/debug/common/disassemblyViewInput#disassemblyInputName"), "Disassembly").into_owned()
+            }
             None if editor.document().scheme == super::terminal_editor::TERMINAL_EDITOR_SCHEME => self.terminal_editor_name(&editor.document().path),
+            // preferencesEditorInput.ts `settingsEditor2InputName`, userDataProfilesEditor.ts `profiles`, the workspace
+            // trust editor's `workspaceTrust`, and the shortcuts editor's `keyboardShortcuts`.
             None if editor.document().scheme == super::modal_editor_group::PREFERENCES_EDITOR_SCHEME => match editor.document().path.to_str() {
-                Some(super::modal_editor_group::SETTINGS_EDITOR_PATH) => "Settings".into(),
-                Some(super::modal_editor_group::PROFILES_EDITOR_PATH) => "Profiles".into(),
-                Some(super::modal_editor_group::WORKSPACE_TRUST_EDITOR_PATH) => "Workspace Trust".into(),
-                _ => "Keyboard Shortcuts".into(),
+                Some(super::modal_editor_group::SETTINGS_EDITOR_PATH) => crate::nls::localize_key(Some("vs/workbench/services/preferences/common/preferencesEditorInput#settingsEditor2InputName"), "Settings").into_owned(),
+                Some(super::modal_editor_group::PROFILES_EDITOR_PATH) => crate::nls::localize_key(Some("vs/workbench/contrib/userDataProfile/browser/userDataProfilesEditor#profiles"), "Profiles").into_owned(),
+                Some(super::modal_editor_group::WORKSPACE_TRUST_EDITOR_PATH) => crate::nls::localize_key(Some("vs/workbench/contrib/welcomeGettingStarted/common/gettingStartedContent#workspaceTrust"), "Workspace Trust").into_owned(),
+                _ => crate::nls::localize_key(Some("vs/workbench/contrib/preferences/browser/preferences.contribution#keyboardShortcuts"), "Keyboard Shortcuts").into_owned(),
             },
             None => super::preferences::editor_label(&editor.document())
                 .or_else(|| self.diff_name(editor))

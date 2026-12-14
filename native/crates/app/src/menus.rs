@@ -930,9 +930,9 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
             None => {
                 // The Delete item runs Delete Permanently with Alt held.
                 let alt = match (menu, id) {
-                    (_, "moveFileToTrash") => Some(Alt { id: "deleteFile".into(), title: "Delete Permanently".into(), precondition: None }),
-                    (MenuId::DebugToolBar, "workbench.action.debug.stop") => Some(Alt { id: "workbench.action.debug.disconnect".into(), title: "Disconnect".into(), precondition: Expr::deserialize("!focusedSessionIsAttach && terminateDebuggeeSupported") }),
-                    (MenuId::DebugToolBar, "workbench.action.debug.disconnect") => Some(Alt { id: "workbench.action.debug.stop".into(), title: "Stop".into(), precondition: Expr::deserialize("focusedSessionIsAttach && terminateDebuggeeSupported") }),
+                    (_, "moveFileToTrash") => Some(Alt { id: "deleteFile".into(), title: crate::nls::localize("Delete Permanently").into_owned().into(), precondition: None }),
+                    (MenuId::DebugToolBar, "workbench.action.debug.stop") => Some(Alt { id: "workbench.action.debug.disconnect".into(), title: crate::nls::localize("Disconnect").into_owned().into(), precondition: Expr::deserialize("!focusedSessionIsAttach && terminateDebuggeeSupported") }),
+                    (MenuId::DebugToolBar, "workbench.action.debug.disconnect") => Some(Alt { id: "workbench.action.debug.stop".into(), title: crate::nls::localize("Stop").into_owned().into(), precondition: Expr::deserialize("focusedSessionIsAttach && terminateDebuggeeSupported") }),
                     _ => None,
                 };
                 Entry::Command { id: id.to_string(), precondition: precondition.and_then(Expr::deserialize), toggled: None, alt }
@@ -947,7 +947,7 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
     if stable {
         let entry = Entry::Command { id: "update.showUpdateReleaseNotes".into(), precondition: None, toggled: None, alt: None };
         let when = Expr::deserialize("updateState == 'ready' && majorMinorUpdateAvailable");
-        items.push(MenuItem { menu: MenuId::GlobalActivity, entry, title: "Show Update Release Notes".into(), group: "7_update".into(), order: 1., when });
+        items.push(MenuItem { menu: MenuId::GlobalActivity, entry, title: crate::nls::localize("Show Update Release Notes").into_owned().into(), group: "7_update".into(), order: 1., when });
     }
     // extensions.contribution.ts: Download VSIX comes first on a stable build, Download Pre-Release VSIX elsewhere.
     let downloads = [
@@ -960,7 +960,7 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
     }
     let entry = Entry::Command { id: "workbench.extensions.action.toggleApplyToAllProfiles".into(), precondition: None, toggled: Toggled::when(Expr::deserialize("isApplicationScopedExtension")), alt: None };
     let when = Expr::deserialize("extensionStatus == 'installed' && !isDefaultApplicationScopedExtension && !isBuiltinExtension && isWorkspaceScopedExtension == false");
-    items.push(MenuItem { menu: MenuId::ExtensionContext, entry, title: "Apply Extension to all Profiles".into(), group: "2_configure".into(), order: 3., when });
+    items.push(MenuItem { menu: MenuId::ExtensionContext, entry, title: crate::nls::localize("Apply Extension to all Profiles").into_owned().into(), group: "2_configure".into(), order: 3., when });
     // stickyScrollActions.ts and breadcrumbsControl.ts: the toggles' checked titles, the only ones the menu shows while it is open.
     for (id, setting, title) in [("breadcrumbs.toggle", "breadcrumbs.enabled", "Breadcrumbs"), ("editor.action.toggleStickyScroll", "editor.stickyScroll.enabled", "Sticky Scroll")] {
         let entry = Entry::Command { id: id.into(), precondition: None, toggled: Toggled::when(Expr::deserialize(&format!("config.{setting} == true"))), alt: None };
@@ -993,7 +993,7 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
     // inlineCompletions/browser/controller/commands.ts ToggleAlwaysShowInlineSuggestionToolbar.
     let toggled = Toggled::when(Expr::deserialize("config.editor.inlineSuggest.showToolbar == 'always'"));
     let entry = Entry::Command { id: ALWAYS_SHOW_INLINE_TOOLBAR.into(), precondition: None, toggled, alt: None };
-    items.push(MenuItem { menu: MenuId::InlineSuggestionToolbar, entry, title: "Always Show Toolbar".into(), group: "secondary".into(), order: 10., when: None });
+    items.push(MenuItem { menu: MenuId::InlineSuggestionToolbar, entry, title: crate::nls::localize("Always Show Toolbar").into_owned().into(), group: "secondary".into(), order: 10., when: None });
     // editor.contribution.ts: Diff View's modes, checked by the diff settings; Automatic names the mode it renders.
     let side_by_side = "config.diffEditor.renderSideBySide == true";
     let diff_modes = [
@@ -1025,18 +1025,18 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
     let toggled = Toggled::when(Expr::deserialize("multiDiffEditorFileListEnabled"));
     let files_view = Expr::deserialize("activeEditor == 'multiDiffEditor' && multiDiffEditorFileListAvailable && !isSessionsWindow");
     let entry = Entry::Command { id: "multiDiffEditor.toggleFileList".into(), precondition: files_view, toggled, alt: None };
-    items.push(MenuItem { menu: MenuId::MultiDiffEditorFileListToggle, entry, title: "Toggle Files".into(), group: "navigation".into(), order: 1., when: None });
+    items.push(MenuItem { menu: MenuId::MultiDiffEditorFileListToggle, entry, title: crate::nls::localize("Toggle Files").into_owned().into(), group: "navigation".into(), order: 1., when: None });
     // terminal.stickyScroll.contribution.ts: Toggle Sticky Scroll, checked by its setting.
     let entry = Entry::Command { id: "workbench.action.terminal.toggleStickyScroll".into(), precondition: None, toggled: Toggled::when(Expr::deserialize("config.terminal.integrated.stickyScroll.enabled == true")), alt: None };
-    items.push(MenuItem { menu: MenuId::TerminalStickyScrollContext, entry, title: "Sticky Scroll".into(), group: String::new(), order: 0., when: None });
+    items.push(MenuItem { menu: MenuId::TerminalStickyScrollContext, entry, title: crate::nls::localize("Sticky Scroll").into_owned().into(), group: String::new(), order: 0., when: None });
     // layoutActions.ts: the notebook editor title's Customize Notebook... gear and its submenu, with the toggles'
     // short titles (toolbar dropdowns render `shortTitle`). Not ported: Toggle Cell Toolbar Position (the cell
     // toolbar is always on the right, `notebook.cellToolbarLocation` is not read).
     let notebook = Expr::deserialize("activeEditor == 'workbench.editor.notebook'");
     let entry = Entry::Submenu { submenu: MenuId::NotebookEditorLayoutConfigure, toggled: None };
-    items.push(MenuItem { menu: MenuId::EditorTitle, entry, title: "Customize Notebook...".into(), group: "navigation".into(), order: -1., when: notebook.clone() });
+    items.push(MenuItem { menu: MenuId::EditorTitle, entry, title: crate::nls::localize("Customize Notebook...").into_owned().into(), group: "navigation".into(), order: -1., when: notebook.clone() });
     let entry = Entry::Command { id: "workbench.notebook.layout.configure.editorTitle".into(), precondition: None, toggled: None, alt: None };
-    items.push(MenuItem { menu: MenuId::NotebookEditorLayoutConfigure, entry, title: "Customize Notebook Layout".into(), group: "notebookLayout".into(), order: 1., when: notebook.clone() });
+    items.push(MenuItem { menu: MenuId::NotebookEditorLayoutConfigure, entry, title: crate::nls::localize("Customize Notebook Layout").into_owned().into(), group: "notebookLayout".into(), order: 1., when: notebook.clone() });
     let toggles = [
         ("notebook.toggleLineNumbersFromEditorTitle", "Line Numbers", "config.notebook.lineNumbers != 'off'", Some("notebookEditorFocused"), 1., notebook.clone()),
         ("breadcrumbs.toggleFromEditorTitle", "Breadcrumbs", "config.breadcrumbs.enabled == true", None, 2., None),
@@ -1047,11 +1047,11 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
         items.push(MenuItem { menu: MenuId::NotebookEditorLayoutConfigure, entry, title: title.into(), group: "notebookLayoutDetails".into(), order, when });
     }
     let entry = Entry::Command { id: "notebook.toggleCellToolbarPositionFromEditorTitle".into(), precondition: None, toggled: None, alt: None };
-    items.push(MenuItem { menu: MenuId::NotebookEditorLayoutConfigure, entry, title: "Toggle Cell Toolbar Position".into(), group: "notebookLayoutDetails".into(), order: 3., when: None });
+    items.push(MenuItem { menu: MenuId::NotebookEditorLayoutConfigure, entry, title: crate::nls::localize("Toggle Cell Toolbar Position").into_owned().into(), group: "notebookLayoutDetails".into(), order: 3., when: None });
     // cellEditorOptions.ts `ToggleActiveLineNumberAction`, checked by the cell's own setting, else the notebook's.
     let toggled = Toggled::when(Expr::deserialize("notebookCellLineNumbers == 'on' || notebookCellLineNumbers == 'inherit' && config.notebook.lineNumbers == 'on'"));
     let entry = Entry::Command { id: "notebook.cell.toggleLineNumbers".into(), precondition: notebook.clone(), toggled, alt: None };
-    items.push(MenuItem { menu: MenuId::NotebookCellTitle, entry, title: "Show Cell Line Numbers".into(), group: "View".into(), order: 1., when: None });
+    items.push(MenuItem { menu: MenuId::NotebookCellTitle, entry, title: crate::nls::localize("Show Cell Line Numbers").into_owned().into(), group: "View".into(), order: 1., when: None });
     // breadcrumbsControl.ts and cellEditorOptions.ts in the notebook toolbar's `...`, titled as the toolbar renders
     // them (Line Numbers' `shortTitle`).
     let global_toolbar = Expr::deserialize("config.notebook.globalToolbar == true");
@@ -1078,7 +1078,7 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
     }
     // localHistoryCommands.ts: Restore Contents on the editor of a local history entry.
     let entry = Entry::Command { id: "workbench.action.localHistory.restoreViaEditor".into(), precondition: None, toggled: None, alt: None };
-    items.push(MenuItem { menu: MenuId::EditorTitle, entry, title: "Restore Contents".into(), group: "navigation".into(), order: -10., when: Expr::deserialize("resourceScheme == 'vscode-local-history'") });
+    items.push(MenuItem { menu: MenuId::EditorTitle, entry, title: crate::nls::localize("Restore Contents").into_owned().into(), group: "navigation".into(), order: -10., when: Expr::deserialize("resourceScheme == 'vscode-local-history'") });
     // toggleColumnSelection.ts: checked while `config.editor.columnSelection` is true.
     let entry = Entry::Command { id: "editor.action.toggleColumnSelection".into(), precondition: None, toggled: Toggled::when(Some(Expr::has("config.editor.columnSelection"))), alt: None };
     items.push(MenuItem { menu: MenuId::MenubarSelectionMenu, entry, title: "Column &&Selection Mode".into(), group: "4_config".into(), order: 2., when: None });
@@ -1108,7 +1108,7 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
         let toggled = Toggled::when(Expr::deserialize("config.workbench.editor.editorActionsLocation != 'hidden'"));
         let entry = Entry::Command { id: EDITOR_ACTIONS_TOGGLE.into(), precondition: None, toggled, alt: None };
         let when = Expr::deserialize("config.workbench.editor.showTabs == 'none' || config.workbench.editor.editorActionsLocation != 'default'");
-        items.push(MenuItem { menu, entry, title: "Editor Actions".into(), group: "2_config".into(), order: 3., when });
+        items.push(MenuItem { menu, entry, title: crate::nls::localize("Editor Actions").into_owned().into(), group: "2_config".into(), order: 3., when });
     }
     items.extend(crate::workbench::scm_actions::menu_items());
     items

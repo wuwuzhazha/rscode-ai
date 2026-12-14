@@ -354,7 +354,7 @@ impl Workbench {
         }
         let mut notification = Notification::new(Severity::Info, message);
         notification.priority = Priority::Silent;
-        notification.primary = vec![Action { id: "workbench.notification.choice.0".into(), label: "Configure...".into(), run: Run::Reply(0) }];
+        notification.primary = vec![Action { id: "workbench.notification.choice.0".into(), label: crate::nls::localize("Configure...").into_owned(), run: Run::Reply(0) }];
         let (sender, receiver) = oneshot::channel();
         if let Some(notification_key) = self.notify(notification) {
             self.notifications.replies.insert(notification_key, sender);
@@ -415,7 +415,7 @@ impl Workbench {
         let default_index = formatters.iter().position(|formatter| default_formatter.as_str().is_some_and(|id| formatter.extension_id.eq_ignore_ascii_case(id)));
         let configure = formatters.len() as i64;
         entries.push(Entry::Separator(None));
-        entries.push(Entry::Item(Item { handle: configure, label: "Configure Default Formatter...".into(), ..Item::default() }));
+        entries.push(Entry::Item(Item { handle: configure, label: crate::nls::localize("Configure Default Formatter...").into_owned(), ..Item::default() }));
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some("Select a formatter".into());
         input.set_items(entries);

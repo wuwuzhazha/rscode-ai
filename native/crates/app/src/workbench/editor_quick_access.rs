@@ -90,7 +90,7 @@ impl Workbench {
         }
         // `noResultsPick`.
         if accepts.is_empty() {
-            entries.push(Entry::Item(Item { handle: 0, label: "No matching editors".into(), ..Item::default() }));
+            entries.push(Entry::Item(Item { handle: 0, label: crate::nls::localize("No matching editors").into_owned(), ..Item::default() }));
             accepts.push(Accept::Nothing);
         }
         (entries, accepts)

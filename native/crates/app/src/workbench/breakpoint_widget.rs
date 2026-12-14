@@ -243,9 +243,9 @@ impl Workbench {
                     edit.push(action(self, edit_title, "_debug.gutter.editBreakpoint", id.clone()));
                     toggle.push(action(self, toggle_title, "_debug.gutter.toggleBreakpoint", id));
                 }
-                actions.push(MenuAction::Submenu { title: "Remove Breakpoints".into(), actions: remove, checked: false });
-                actions.push(MenuAction::Submenu { title: "Edit Breakpoints".into(), actions: edit, checked: false });
-                actions.push(MenuAction::Submenu { title: "Enable/Disable Breakpoints".into(), actions: toggle, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::localize("Remove Breakpoints").into_owned(), actions: remove, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::localize("Edit Breakpoints").into_owned(), actions: edit, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::localize("Enable/Disable Breakpoints").into_owned(), actions: toggle, checked: false });
             }
         }
         if self.debug.state() == crate::debug::session::State::Stopped {
@@ -665,7 +665,7 @@ impl Workbench {
         let Some(widget) = self.breakpoint_widget.as_ref() else { return };
         let candidates: Vec<(String, String)> = trigger_candidates(&self.debug.model, widget.breakpoint.as_deref()).into_iter().map(|breakpoint| (breakpoint.id().to_owned(), self.trigger_label(breakpoint))).collect();
         let selected = widget.triggered_by.clone();
-        let mut actions = vec![MenuAction::Command { id: "_debug.breakpointWidget.selectTrigger".into(), title: "None".into(), enabled: false, checked: selected.is_none(), alt: None }];
+        let mut actions = vec![MenuAction::Command { id: "_debug.breakpointWidget.selectTrigger".into(), title: crate::nls::localize("None").into_owned(), enabled: false, checked: selected.is_none(), alt: None }];
         for (id, label) in candidates {
             let checked = selected.as_deref() == Some(id.as_str());
             actions.push(MenuAction::Command { id: self.bound_command("_debug.breakpointWidget.selectTrigger", vec![json!(id)]), title: label, enabled: true, checked, alt: None });

@@ -32,7 +32,7 @@ impl Workbench {
             Some(id) => {
                 notification.source = Some(options["source"]["label"].as_str().unwrap_or(id).to_owned());
                 notification.source_id = Some(id.to_owned());
-                notification.secondary = vec![Action { id: id.to_owned(), label: "Manage Extension".into(), run: Run::Command(MANAGE_EXTENSION_COMMAND_ID.into(), vec![json!(id)]) }];
+                notification.secondary = vec![Action { id: id.to_owned(), label: crate::nls::localize("Manage Extension").into_owned(), run: Run::Command(MANAGE_EXTENSION_COMMAND_ID.into(), vec![json!(id)]) }];
             }
             None => notification.source = Some("Extension".into()),
         }

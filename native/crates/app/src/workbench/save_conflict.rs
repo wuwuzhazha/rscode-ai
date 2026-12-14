@@ -80,8 +80,8 @@ impl Workbench {
         let mut notification = Notification::new(if in_editor { Severity::Error } else { Severity::Info }, CONFLICT_EDITOR_HELP);
         notification.id = Some(uri.to_string());
         let learn_more = "workbench.files.action.resolveConflictLearnMore";
-        notification.primary = vec![Action { id: learn_more.into(), label: "Learn More".into(), run: Run::Command(learn_more.into(), Vec::new()) }];
-        notification.secondary = vec![Action { id: NEVER_SHOW_AGAIN_COMMAND.into(), label: "Don't Show Again".into(), run: Run::Command(NEVER_SHOW_AGAIN_COMMAND.into(), vec![json!(LEARN_MORE_IGNORE_KEY)]) }];
+        notification.primary = vec![Action { id: learn_more.into(), label: crate::nls::localize("Learn More").into_owned(), run: Run::Command(learn_more.into(), Vec::new()) }];
+        notification.secondary = vec![Action { id: NEVER_SHOW_AGAIN_COMMAND.into(), label: crate::nls::localize("Don't Show Again").into_owned(), run: Run::Command(NEVER_SHOW_AGAIN_COMMAND.into(), vec![json!(LEARN_MORE_IGNORE_KEY)]) }];
         if let Some(key) = self.notify(notification) {
             self.text_files.conflict_messages.push(key);
         }

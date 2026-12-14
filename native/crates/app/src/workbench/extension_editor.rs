@@ -394,7 +394,7 @@ impl Workbench {
                             .justify_center()
                             .when(checked, |checkbox| checkbox.child(self.icon("check", 16., 16., self.foreground_or("checkbox.foreground")))),
                     )
-                    .child("Auto Update")
+                    .child(crate::nls::localize("Auto Update").into_owned())
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                         drop(workbench.execute_command("workbench.extensions.action.toggleAutoUpdateForExtension", vec![json!(id)], window, cx));
                     })),
@@ -414,11 +414,11 @@ impl Workbench {
         }
         let mut title = div().flex().items_center().child(div().text_size(px(26.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(extension.display_name().to_owned()));
         if extension.is_builtin() {
-            title = title.child(div().ml(px(10.)).text_size(px(10.)).italic().child("Built-In"));
+            title = title.child(div().ml(px(10.)).text_size(px(10.)).italic().child(crate::nls::localize("Built-In").into_owned()));
         }
         // extensionEditor.ts `VersionWidget`: a `code.version` "pre-release" only for an installed pre-release.
         if extension.pre_release() {
-            title = title.child(div().ml(px(10.)).whitespace_nowrap().font_family("Menlo").text_size(px(13.)).child("pre-release"));
+            title = title.child(div().ml(px(10.)).whitespace_nowrap().font_family("Menlo").text_size(px(13.)).child(crate::nls::localize("pre-release").into_owned()));
         }
         div()
             .flex_none()
@@ -550,7 +550,7 @@ impl Workbench {
             for category in categories {
                 list = list.child(div().border_1().border_color(gpui::rgba(0x88888873)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.7)).mr(px(6.)).mb(px(3.)).child(category));
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child("Categories")).child(list));
+            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::localize("Categories").into_owned())).child(list));
         }
         let resources = extension.gallery.as_ref().map(gallery_resources).unwrap_or_default();
         if !resources.is_empty() {
@@ -571,7 +571,7 @@ impl Workbench {
                         .on_click(move |_, _, cx| cx.open_url(&uri)),
                 );
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child("Resources")).child(list));
+            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::localize("Resources").into_owned())).child(list));
         }
         let count = sections.len();
         let mut content = div().id("additional-details").p(px(12.)).flex().flex_col();
@@ -584,10 +584,10 @@ impl Workbench {
 
     /// Features (extensionFeaturesTab.ts): the contributed features on the left, the selected one's table or markdown on the right.
     fn extension_features(&self, editor: &ExtensionEditor, extension: &Extension, manifest: Option<&Value>, window: &Window, cx: &mut Context<Self>) -> Div {
-        let Some(manifest) = manifest else { return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child("No features contributed.")) };
+        let Some(manifest) = manifest else { return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(crate::nls::localize("No features contributed.").into_owned())) };
         let features = extension_features::features(manifest, extension.running);
         if features.is_empty() {
-            return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child("No features contributed."));
+            return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(crate::nls::localize("No features contributed.").into_owned()));
         }
         let selected = editor.feature.min(features.len() - 1);
         let list_width = extension_features::features_list_width(features.iter().map(|(_, label)| *label), window);

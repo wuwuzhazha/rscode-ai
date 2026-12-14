@@ -25,7 +25,8 @@ use crate::quick_input::{Button, Entry, Item};
 /// The glob expression a `ResourceGlobMatcher` reads from a folder's settings, or the global ones for `None`.
 pub(super) type ExpressionFor = dyn Fn(search::query::Setting, Option<&Path>) -> serde_json::Map<String, Value>;
 
-pub const PLACEHOLDER: &str = "Search files by name (append : to go to line or @ to go to symbol), or paste a link";
+/// searchQuickAccess.contribution.ts `anythingQuickAccessPlaceholder`'s English template, its prefixes as `{0}`/`{1}`.
+pub const PLACEHOLDER_TEMPLATE: &str = "Search files by name (append {0} to go to line or {1} to go to symbol), or paste a link";
 /// `SYMBOL_PICKS_MERGE_DELAY`: how long the history picks wait for the file results before showing alone.
 const MERGE_DELAY: Duration = Duration::from_millis(200);
 /// rawSearchService.ts `new LRUCache(4)`: the rankings of the recent filters a picker keeps.
@@ -232,7 +233,7 @@ impl Workbench {
             }
         }
         if accepts.is_empty() && !original_filter.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching results".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::localize("No matching results").into_owned(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         Some((entries, accepts, loading))

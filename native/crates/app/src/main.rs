@@ -109,6 +109,8 @@ mod default_document_colors;
 mod ghost_text;
 mod language_detection;
 mod encoding_guess;
+mod setting_text_zh;
+mod setting_titles_zh;
 mod settings_editor;
 #[cfg(unix)]
 mod shell_env;

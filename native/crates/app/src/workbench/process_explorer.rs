@@ -745,7 +745,7 @@ impl Render for ProcessExplorer {
         let tree = div()
             .id("process-explorer")
             .role(Role::Tree)
-            .aria_label("Process Explorer")
+            .aria_label(crate::nls::localize("Process Explorer").into_owned())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|explorer, event: &KeyDownEvent, window, cx| explorer.tree_key_down(event, window, cx)))
             .on_hover(cx.listener(|explorer, hovered: &bool, _, cx| {

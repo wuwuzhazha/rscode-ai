@@ -559,7 +559,7 @@ impl Workbench {
                 }
             }).into_any_element())
         }).collect::<Vec<_>>();
-        let container = div().id("notification-toasts").debug_selector(|| "notification-toasts".into()).role(gpui::Role::List).aria_label("Notification Toast").flex().flex_col().occlude().track_focus(&self.notifications.focus).children(toasts);
+        let container = div().id("notification-toasts").debug_selector(|| "notification-toasts".into()).role(gpui::Role::List).aria_label(crate::nls::localize("Notification Toast").into_owned()).flex().flex_col().occlude().track_focus(&self.notifications.focus).children(toasts);
         Some(place(container, position, TOASTS_OFFSET, self.is_status_bar_visible()).into_any_element())
     }
 
@@ -624,7 +624,7 @@ impl Workbench {
             .text_color(self.color("notifications.foreground"))
             .occlude()
             .role(gpui::Role::List)
-            .aria_label("Notifications List")
+            .aria_label(crate::nls::localize("Notifications List").into_owned())
             .track_focus(&self.notifications.focus)
             .child(header)
             .child(self.scrollable("notifications-center-list", None, div().id("notifications-center-list").children(rows), cx).h(px(list_height)))
@@ -715,7 +715,7 @@ impl Workbench {
                 }
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {
-                let copy = MenuAction::Command { id: "workbench.action.copyNotificationMessage".into(), title: "Copy Text".into(), enabled: true, checked: false, alt: None };
+                let copy = MenuAction::Command { id: "workbench.action.copyNotificationMessage".into(), title: crate::nls::localize("Copy Text").into_owned(), enabled: true, checked: false, alt: None };
                 let context = workbench.key_context(window);
                 workbench.show_context_menu_actions(vec![copy], &context, Bounds { origin: event.position, size: Default::default() }, vec![json!(key)], window, cx);
             }))
@@ -822,7 +822,7 @@ impl Workbench {
         run: impl Fn(&mut Workbench, &ClickEvent, &mut Window, &mut Context<Workbench>) + 'static,
     ) -> Stateful<Div> {
         let hover = match command {
-            Some(command) => HoverContent::Action { title, command },
+            Some(command) => HoverContent::Action { title: title.to_string(), command },
             None => HoverContent::Text(title.into()),
         };
         let id = id.into();
@@ -983,7 +983,7 @@ impl Workbench {
             .id("titlebar.notifications")
             .cursor_pointer()
             .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command("notifications.toggleList", Vec::new(), window, cx))))
-            .child(self.action_hover("Toggle Notifications", "notifications.toggleList", HoverOptions::instant()))
+            .child(self.action_hover(crate::nls::localize("Toggle Notifications").into_owned(), "notifications.toggleList", HoverOptions::instant()))
     }
 
     fn notifications_tooltip(&self, in_progress: usize) -> String {

@@ -36,7 +36,7 @@ impl Workbench {
         if self.debug.debuggers.is_empty() {
             // pickerQuickAccess.ts: the `noResultsPick` only for a typed filter.
             if !filter.is_empty() {
-                entries.push(Entry::Item(Item { handle: 0, label: "No matching launch configurations".into(), ..Item::default() }));
+                entries.push(Entry::Item(Item { handle: 0, label: crate::nls::localize("No matching launch configurations").into_owned(), ..Item::default() }));
                 accepts.push(Accept::Nothing);
             }
             return (entries, accepts);

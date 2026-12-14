@@ -16,7 +16,7 @@ pub(super) struct ViewFilter {
     pub container: &'static str,
     pub input: InputId,
     pub focused: bool,
-    pub placeholder: &'static str,
+    pub placeholder: String,
     /// `checkMoreFilters`: a filter of the menu is not at its default.
     pub more_filters_checked: bool,
     /// `updateBadge`.
@@ -67,7 +67,7 @@ impl Workbench {
                 .text_color(self.foreground_or("badge.foreground"))
                 .child(badge)
         });
-        let look = InputLook { password: false, placeholder: Some(filter.placeholder.to_owned()), focused: filter.focused };
+        let look = InputLook { password: false, placeholder: Some(filter.placeholder), focused: filter.focused };
         let filter_box = div()
             .relative()
             .h(px(height))

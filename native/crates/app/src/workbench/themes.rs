@@ -448,7 +448,7 @@ fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) 
 
 /// The `selectIconTheme` picks: the "file icon themes" separator, None, then the themes by label (`toEntries`).
 fn file_icon_theme_entries(themes: &[crate::file_icons::FileIconThemeEntry]) -> (Vec<Entry>, Vec<String>) {
-    let none = Item { handle: 0, label: "None".into(), description: Some("Disable File Icons".into()), ..Item::default() };
+    let none = Item { handle: 0, label: crate::nls::localize("None").into_owned(), description: Some("Disable File Icons".into()), ..Item::default() };
     let mut entries = vec![Entry::Separator(Some("file icon themes".into())), Entry::Item(none)];
     let mut picks = vec![String::new()];
     let mut sorted: Vec<_> = themes.iter().collect();
@@ -468,7 +468,7 @@ fn file_icon_theme_entries(themes: &[crate::file_icons::FileIconThemeEntry]) -> 
 
 /// The `selectProductIconTheme` picks: the "product icon themes" separator, Default, then the themes by label.
 fn product_icon_theme_entries(themes: &[crate::product_icons::ProductIconThemeEntry]) -> (Vec<Entry>, Vec<String>) {
-    let default = Item { handle: 0, label: "Default".into(), ..Item::default() };
+    let default = Item { handle: 0, label: crate::nls::localize("Default").into_owned(), ..Item::default() };
     let mut entries = vec![Entry::Separator(Some("product icon themes".into())), Entry::Item(default)];
     let mut picks = vec![crate::product_icons::DEFAULT_PRODUCT_ICON_THEME.to_string()];
     let mut sorted: Vec<_> = themes.iter().collect();

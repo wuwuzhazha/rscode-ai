@@ -335,7 +335,7 @@ impl Workbench {
     /// Output, Toggle Auto Scrolling, the log level gear and More Actions... (output.contribution.ts `MenuId.ViewTitle` items).
     pub(super) fn output_title_actions(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let channel = self.output.active_channel();
-        let label = channel.map(|channel| channel.label.clone()).unwrap_or_default();
+        let label = channel.map(|channel| crate::nls::localize(&channel.label).into_owned()).unwrap_or_default();
         let level_settable = channel.is_some_and(|channel| channel.log);
         let scroll_icon = if self.output_view.scroll_lock { "unlock" } else { "lock" };
         div()
@@ -357,7 +357,7 @@ impl Workbench {
                 container: OUTPUT_VIEW_ID,
                 input: InputId::OutputFilter,
                 focused: self.output_view.filter_focus.is_focused(window),
-                placeholder: "Filter (e.g. text, !excludeText, text1,text2)",
+                placeholder: crate::nls::localize("Filter (e.g. text, !excludeText, text1,text2)").into_owned(),
                 more_filters_checked: self.output.filters.more_filters(self.output.active.as_deref()),
                 badge: None,
                 menu_bounds: self.output_view.filter_menu_bounds.clone(),
@@ -431,7 +431,7 @@ impl Workbench {
     }
 
     fn output_more_actions(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let hover = super::hover::HoverContent::Text("Views and More Actions...".into());
+        let hover = super::hover::HoverContent::Text(crate::nls::localize("Views and More Actions...").into_owned());
         self.output_dropdown_action("toolbar-more", self.output_view.more_menu_bounds.clone(), Workbench::show_output_more_menu, cx).child(self.hover_target("output-more-actions-hover", hover, super::hover::HoverOptions::action_item()))
     }
 

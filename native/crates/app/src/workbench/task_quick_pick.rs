@@ -169,7 +169,7 @@ impl Workbench {
             return;
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select the task to run".into());
+        input.placeholder = Some(crate::nls::localize("Select the task to run").into_owned());
         input.match_on_description = true;
         let picker = self.top_level_entries(&mut input, configured, window);
         let id = self.quick_inputs.add(input, Owner::Tasks(picker));
@@ -404,7 +404,7 @@ impl Workbench {
             let _ = workbench.update_in(cx, |workbench, window, cx| {
                 workbench.update_setting(&format!("{task_type}.autoDetect"), json!("on"));
                 let mut input = QuickInput::new(0, Kind::QuickPick);
-                input.placeholder = Some("Select the task to run".into());
+                input.placeholder = Some(crate::nls::localize("Select the task to run").into_owned());
                 let id = workbench.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks: Vec::new(), action: PickAction::Run, pins: None }));
                 workbench.show_quick_input(id, window, cx);
                 workbench.show_second_level(id, Some(task_type), window, cx);
@@ -467,7 +467,7 @@ impl Workbench {
         let mut entries = Vec::new();
         let mut picks = Vec::new();
         if tasks.is_empty() {
-            push_entry(&mut entries, &mut picks, Item { label: default.0.into(), ..Item::default() }, default.1);
+            push_entry(&mut entries, &mut picks, Item { label: crate::nls::localize(default.0).into_owned(), ..Item::default() }, default.1);
         }
         for task in tasks {
             let mut item = self.task_item(&task);
@@ -478,10 +478,10 @@ impl Workbench {
         }
         if let Some((label, pick)) = extra.filter(|_| !picks.iter().all(|pick| matches!(pick, TaskPick::Nothing))) {
             entries.push(Entry::Separator(None));
-            push_entry(&mut entries, &mut picks, Item { label: label.into(), ..Item::default() }, pick);
+            push_entry(&mut entries, &mut picks, Item { label: crate::nls::localize(label).into_owned(), ..Item::default() }, pick);
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(placeholder.into());
+        input.placeholder = Some(crate::nls::localize(placeholder).into_owned());
         input.match_on_description = true;
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks, action, pins: None }));
@@ -499,7 +499,7 @@ impl Workbench {
             push_entry(&mut entries, &mut picks, item, TaskPick::Instance(task.clone(), terminal));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select an instance to terminate".into());
+        input.placeholder = Some(crate::nls::localize("Select an instance to terminate").into_owned());
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks, action: PickAction::Restart, pins: None }));
         self.show_quick_input(id, window, cx);
@@ -616,7 +616,7 @@ impl Workbench {
 
     fn pick_task_template(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a Task Template".into());
+        input.placeholder = Some(crate::nls::localize("Select a Task Template").into_owned());
         let mut entries = Vec::new();
         let mut picks = Vec::new();
         for template in crate::tasks::templates::templates() {
