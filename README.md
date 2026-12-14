@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/wuwuzhazha/rscode-ai/releases/latest"><b>简体中文版下载</b></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/rokartur/rscode/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
   <a href="#benchmark">Benchmark</a>
@@ -44,6 +48,14 @@ Opening the VS Code 1.148.0 source (21,627 files) with warm caches, median of 5 
 | Quit | **0.14 s** | 0.98 s | 0.35 s |
 
 Release builds of all three with default settings, the same built-in extensions in RSCode and VS Code, AI features off in VS Code and Zed (RSCode leaves them out), on a Mac Studio (M1 Max, 32 GB, macOS 27), RSCode from `main`, VS Code and Zed their newest releases on 2026-12-11. All are measured from outside the same way: [`port/tools/bench`](port/tools/bench) runs it, and [port/results/benchmark.md](port/results/benchmark.md) has the method, the raw samples and the command. The machine ran other jobs (1-minute load 9 to 24), so the times are slower than on a quiet machine, for all three alike.
+
+## 简体中文版 / Simplified Chinese
+
+这个仓库把 RSCode 1.150.0 的工作台完整汉化为简体中文：设置标题与分类、设置描述、命令标题、菜单、对话框、列表控件以及显示语言的选择流程；没有译文的地方保留英文原文。
+
+切换显示语言：`Ctrl+Shift+P` 打开命令面板，执行 `配置显示语言`，选择 `English` 或 `中文(简体)`，确认重启。也可以启动时加 `--locale=zh-cn` 或 `--locale=en`，或编辑 `%USERPROFILE%\.rscode\argv.json` 的 `"locale"`（`zh-cn` / `en`）。
+
+安装：在 Releases 下载 `RSCodeUserSetup-x64-*.exe`（用户安装包，无需管理员权限），或解压 `RSCode-*-win32-x64.zip` 后直接运行 `rscode.exe`。
 
 ## Coverage
 
