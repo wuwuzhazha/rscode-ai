@@ -289,7 +289,15 @@
 			"markdown.togglePreview.title": "切换预览",
 			"markdown.trace.extension.desc": "对 Markdown 扩展启用调试日志记录。",
 			"markdown.trace.server.desc": "跟踪 VS Code 和 Markdown 语言服务器之间的通信。",
-			"workspaceTrust": "加载在工作区中配置的样式时需要。"
+			"workspaceTrust": "加载在工作区中配置的样式时需要。",
+			"markdown.editor.zoomIn": "放大",
+			"markdown.editor.zoomOut": "缩小",
+			"markdown.editor.resetZoom": "重置缩放",
+			"markdown.editor.toggleBold.title": "切换粗体",
+			"markdown.editor.toggleItalic.title": "切换斜体",
+			"markdown.editor.toggleInlineCode.title": "切换行内代码",
+			"markdown.editor.toggleLink.title": "切换链接",
+			"markdown.editor.openInsertMenu.title": "插入块"
 		}
 	}
 }

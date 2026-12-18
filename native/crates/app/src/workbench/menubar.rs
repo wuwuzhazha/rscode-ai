@@ -349,6 +349,9 @@ impl Workbench {
         let mut index = 0;
         for action in menu_actions(&self.menus, MenuId::MenubarMainMenu, context) {
             let MenuAction::Submenu { title, .. } = action else { continue };
+            // electron-main/menubar.ts labels the top-level menus with its own keys (top_level_label, the macOS
+            // native bar's path); the custom bar renders the same labels on Windows and Linux.
+            let title = top_level_label(&title);
             let group: SharedString = format!("menubar-{index}").into();
             let highlighted = self.menubar_focus.highlighted(index);
             let label = match self.menubar_focus.show_mnemonics {
@@ -357,9 +360,16 @@ impl Workbench {
             };
             // menubarControl.css: `.open` and `:focus` titles take the selection colors, `:focus` with the focus
             // border; the pointer's hover only while the focus is not in the bar.
+            // An opaque background keeps the label's stale pixels from the window's inactive opacity layer out of
+            // the frame; it matches titlebarPart's own background for the window's active state.
+            let bar_background = self
+                .theme
+                .opaque_on_workbench(if window.is_window_active() { "titleBar.activeBackground" } else { "titleBar.inactiveBackground" })
+                .or_else(|| self.theme.opaque_on_workbench("titleBar.activeBackground"));
             let label = div()
                 .px(px(8.))
                 .rounded(px(5.))
+                .when_some(bar_background, |label, background| label.bg(background))
                 .line_height(px(22.))
                 .when(!focused_bar, |label| label.group_hover(group.clone(), move |label| label.bg(selection)))
                 .when(highlighted, |label| label.bg(selection).when_some(selection_foreground, |label, color| label.text_color(color)))
@@ -604,6 +614,9 @@ fn native_label(title: &str) -> String {
 
 /// The label electron-main/menubar.ts gives a top-level menu, by the menu's English title.
 fn top_level_label(title: &str) -> String {
+    // The registry keeps the mnemonics in the titles (`&&File`); the keys match the bare title.
+    let bare = mnemonic_menu_label(title);
+    let title = bare.as_str();
     let key = match title {
         "File" => "mFile",
         "Edit" => "mEdit",

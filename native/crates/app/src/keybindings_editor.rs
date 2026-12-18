@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::command_palette::{EDITOR_ACTIONS, MenuItem, locale_compare, reference_label, word_filter};
+use crate::command_palette::{EDITOR_ACTIONS, MenuItem, locale_compare, localized_command_label, reference_label, word_filter};
 use crate::contextkey::Expr;
 use crate::filters::{Matches, matches_camel_case, matches_contiguous_sub_string, matches_contiguous_words, matches_words};
 use crate::keybindings::{self, Chord, ExtensionSource, Item, Os};
@@ -194,9 +194,15 @@ fn row(command: &str, item: &Item, commands: &HashMap<&str, &MenuItem>) -> Row {
     };
     // An extension's command is in `MenuRegistry.getCommand`; the workbench's and the editor's take the reference's label.
     let command_label = match (menu_command, reference_label(command)) {
-        (Some(menu_command), _) if menu_command.source.is_some() => menu_command.label(),
-        (_, Some(label)) => label.to_string(),
-        (Some(menu_command), None) => menu_command.label(),
+        (Some(menu_command), _) if menu_command.source.is_some() => {
+            let label = menu_command.label();
+            localized_command_label(command, &label)
+        }
+        (_, Some(label)) => localized_command_label(command, label),
+        (Some(menu_command), None) => {
+            let label = menu_command.label();
+            localized_command_label(command, &label)
+        }
         (None, None) => String::new(),
     };
     Row {

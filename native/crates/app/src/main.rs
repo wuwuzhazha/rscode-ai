@@ -259,7 +259,28 @@ fn main() -> anyhow::Result<()> {
     let home = home_dir().unwrap_or_default();
     let locale = nls::user_locale(flag_value("--locale").as_deref(), &output::log_levels::argv_file(&home));
     perf::mark("code/willGenerateNls");
-    let resolved = exthost::language_packs::resolve_nls(&user_data, &locale);
+    let mut resolved = exthost::language_packs::resolve_nls(&user_data, &locale);
+    if resolved.language == "en" && locale != "pseudo" && !locale.starts_with("en") {
+        // The first start after installation has no languagepacks.json yet: the extension host only writes it
+        // once the window is up. Resolve from the built-in extensions' manifests now and cache the result, so the
+        // window starts in the requested language on its first run too.
+        let mut packs = exthost::language_packs::read_language_packs(&user_data);
+        let builtin = exthost::language_packs::scan_language_packs(&app_root.join("extensions"));
+        if packs.is_empty() {
+            packs = builtin;
+        } else {
+            for (language, pack) in builtin {
+                packs.entry(language).or_insert(pack);
+            }
+        }
+        let from_builtins = exthost::language_packs::resolve_nls_with(&packs, &locale);
+        if from_builtins.language != "en" {
+            if let Ok(json) = serde_json::to_string(&packs) {
+                let _ = std::fs::write(user_data.join("languagepacks.json"), json);
+            }
+            resolved = from_builtins;
+        }
+    }
     nls::init(&resolved);
     exthost::language_packs::set_nls(&user_data, resolved);
     perf::mark("code/didGenerateNls");

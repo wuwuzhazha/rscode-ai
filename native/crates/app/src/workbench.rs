@@ -2373,7 +2373,10 @@ impl Workbench {
     /// modernUI fontRamp.css: view, part and panel tab headers capitalize their words, all caps with
     /// `workbench.experimental.modernUIUppercaseViewHeaders`; a workspace name the user chose keeps its case.
     fn view_header_text(&self, text: &str, preserve_case: bool) -> String {
-        header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
+        // View titles the port builds itself (debug panes, the empty explorer) bypass the viewsService lookup;
+        // their English falls back to the pack's text here. Titles already localized by that lookup pass through.
+        let localized = crate::nls::localize_key(None, text);
+        header_case(&localized, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
     }
 
     /// The letterpress of an empty group, `size` wide (256px, 200px in a part of several groups): the RSCode logo

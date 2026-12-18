@@ -586,7 +586,7 @@ impl Workbench {
         let color = if active { self.color("activityBarTop.foreground") } else { self.color("activityBarTop.inactiveForeground") };
         let hover_color = if active { color } else { self.foreground_or("modernTab.hoverForeground") };
         let hover_group = SharedString::from(super::ACTIVITY_ITEM_GROUP);
-        let dragged = DraggedComposite { id, label: tab.title.into(), icon: Some(self.compact_activity_drag_icon(id)), foreground: color, background: self.color("sideBar.background") };
+        let dragged = DraggedComposite { id, label: crate::nls::localize_key(None, tab.title).into_owned().into(), icon: Some(self.compact_activity_drag_icon(id)), foreground: color, background: self.color("sideBar.background") };
         div()
             .id(id)
             .debug_selector(move || id.to_owned())
@@ -753,7 +753,7 @@ impl Workbench {
         let hover_group = SharedString::from(format!("panel-tab-{id}"));
         // tabs.css `text-transform: none !important` on panel tabs; only the uppercase setting changes them.
         let label = self.view_header_text(view.title, true);
-        let dragged = DraggedComposite { id, label: view.title.into(), icon: None, foreground, background: self.color(background) };
+        let dragged = DraggedComposite { id, label: crate::nls::localize_key(None, view.title).into_owned().into(), icon: None, foreground, background: self.color(background) };
         let status_badge = self.tab_status_badge(view).and_then(|content| {
             let foreground = self.foreground_or("activityBarBadge.foreground");
             // paneCompositePart.css: a progress badge's 16px circle around the 13px mask, an icon badge's 3px padding
@@ -879,11 +879,15 @@ impl Workbench {
             _ => None,
         };
         // compositeBarActions.ts `computeTitle`: the name with its keybinding, then " - " and the badge's description.
+        let name = crate::nls::localize_key(None, tab.title).into_owned();
         let content = match (command, self.tab_badge(tab)) {
             (Some(command), None) => HoverContent::Action { title: tab.title, command },
-            (None, None) => HoverContent::Text(tab.title.to_string()),
+            (None, None) => HoverContent::Text(name),
             (command, Some(badge)) => {
-                let title = command.map_or(tab.title.to_string(), |command| self.keybindings.resolver.append_keybinding(tab.title, command, &self.key_context(window)));
+                let title = match command {
+                    Some(command) => self.keybindings.resolver.append_keybinding(&name, command, &self.key_context(window)),
+                    None => name,
+                };
                 HoverContent::Text(format!("{title} - {}", badge.description))
             }
         };
@@ -1064,9 +1068,10 @@ impl Workbench {
 
 /// compositeBarActions.ts `getActions`: a tab's name with its number badge, "{0} ({1})".
 fn panel_tab_label(view: &CompositeTab, workbench: &Workbench) -> String {
+    let title = crate::nls::localize_key(None, view.title).into_owned();
     match workbench.tab_badge(view) {
-        Some(badge) => crate::nls::localize_args("vs/workbench/browser/parts/compositeBarActions#numberBadge", "{0} ({1})", &[view.title, &badge.number.to_string()]),
-        None => view.title.to_string(),
+        Some(badge) => crate::nls::localize_args("vs/workbench/browser/parts/compositeBarActions#numberBadge", "{0} ({1})", &[&title, &badge.number.to_string()]),
+        None => title,
     }
 }
 

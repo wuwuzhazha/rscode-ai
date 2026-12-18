@@ -1247,7 +1247,12 @@ fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {
                 (MenuId::CommentGlyphContext, "Toggle Editor Commenting") => crate::nls::localize_key(Some("vs/workbench/contrib/comments/browser/commentsEditorContribution#comments.toggleCommenting"), title),
                 (MenuId::TerminalTabEmptyAreaContext, "New Terminal") => crate::nls::localize_key(Some("vs/workbench/contrib/terminal/common/terminalStrings#terminal.new"), title),
                 (MenuId::TerminalTabEmptyAreaContext, "New Terminal With Profile...") => crate::nls::localize_key(Some("vs/workbench/contrib/terminal/browser/terminalMenus#workbench.action.terminal.newWithProfile.short"), title),
-                _ => crate::nls::localize_in(&scope, title),
+                _ => {
+                    // The reference's nlsKeys cover the menus it dumped; titles absent from it (short or
+                    // theme-derived entries) still find the pack's text by their English message.
+                    let scoped = crate::nls::localize_in(&scope, title);
+                    if scoped.as_ref() == title.as_str() { crate::nls::localize_key(None, title.as_str()) } else { scoped }
+                }
             };
             if value != title.as_str() {
                 *title = value.into_owned();

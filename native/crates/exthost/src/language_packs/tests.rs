@@ -78,3 +78,17 @@ fn localization_requests_reject_a_missing_bundle() {
     assert_eq!(error["$isError"], true);
     assert_eq!(serve_localization("$fetchBuiltInBundleUri", &[json!("vscode.git"), json!("xx")]), Ok(Value::Null));
 }
+
+#[test]
+fn builtin_manifests_resolve_before_languagepacks_json_exists() {
+    let dir = temp_dir("scan");
+    let pack = language_pack(&dir, "fr");
+    std::fs::write(pack.location.join("package.json"), serde_json::to_string(&*pack.description).unwrap()).unwrap();
+    let plain = dir.join("vscode.plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("package.json"), r#"{"name":"plain","publisher":"vscode","version":"1.0.0"}"#).unwrap();
+    let packs = scan_language_packs(&dir);
+    assert_eq!(resolve_nls_with(&packs, "fr-ca").language, "fr");
+    assert_eq!(resolve_nls_with(&packs, "de").language, "en");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

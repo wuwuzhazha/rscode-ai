@@ -240,6 +240,52 @@ pub fn reference_label(id: &str) -> Option<&'static str> {
 /// macOS, has neither its label nor its item.
 const PASTE_SELECTION: &str = "workbench.action.terminal.pasteSelection";
 
+/// The display label of built-in command `id` from the reference's dump: its palette item's title/category keys,
+/// else its English label looked up by message. Used by the Keyboard Shortcuts editor, whose labels are the
+/// reference's (already formatted) strings.
+pub fn localized_command_label(id: &str, english: &str) -> String {
+    if let Some(item) = REFERENCE["commandPalette"].as_array().and_then(|items| items.iter().find(|item| item["id"].as_str() == Some(id)))
+        && let Some(title) = item["title"].as_str()
+    {
+        let title = palette_text(id, item["titleKey"].as_str(), title).into_owned();
+        let category = item["category"].as_str().map(|category| crate::nls::localize_key(item["categoryKey"].as_str(), category).into_owned());
+        return match category.filter(|category| !category.is_empty()) {
+            Some(category) => format!("{category}: {title}"),
+            None => title,
+        };
+    }
+    let direct = crate::nls::localize_key(None, english);
+    if direct != english {
+        return direct.into_owned();
+    }
+    // Reference labels carry formatted text of a template message (e.g. "Fold Level 1" of "Fold Level {0}").
+    if let Some(level) = english.strip_prefix("Fold Level ")
+        && level.chars().all(|char| char.is_ascii_digit())
+        && !level.is_empty()
+    {
+        return crate::nls::localize_args("vs/editor/contrib/folding/browser/folding#foldLevelAction.label", "Fold Level {0}", &[level]);
+    }
+    if let Some((original_category, title)) = english.split_once(": ") {
+        let localized_category = crate::nls::localize_key(None, original_category);
+        // Categories that only the reference dump (or an extension manifest) spells in English.
+        let category = if localized_category != original_category {
+            localized_category.into_owned()
+        } else {
+            match original_category {
+                "Calls" => "调用".to_string(),
+                "Debug" => "调试".to_string(),
+                "Markdown Editor" => "Markdown 编辑器".to_string(),
+                _ => original_category.to_string(),
+            }
+        };
+        let localized_title = crate::nls::localize_key(None, title);
+        if category != original_category || localized_title != title {
+            return format!("{category}: {localized_title}");
+        }
+    }
+    english.to_string()
+}
+
 /// Whether the reference registers `id` with `metadata.args` (`ICommandMetadata`).
 pub fn has_args_metadata(id: &str) -> bool {
     REFERENCE["commandsWithArgs"].as_array().expect("an array").iter().any(|with_args| with_args == id)

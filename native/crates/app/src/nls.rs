@@ -216,11 +216,13 @@ pub fn user_locale(locale_flag: Option<&str>, argv_file: &Path) -> String {
     };
     match locale_flag.map(str::to_owned).or_else(argv_locale) {
         Some(locale) => locale.to_lowercase(),
-        None => process_zh_locale(&os_locale().to_lowercase()),
+        // This build ships localized for Simplified Chinese: with no explicit preference, start in zh-cn.
+        None => "zh-cn".to_owned(),
     }
 }
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 fn os_locale() -> String {
     let languages = objc2_foundation::NSLocale::preferredLanguages();
     languages.firstObject().map_or_else(|| "en".to_owned(), |language| language.to_string())
@@ -228,6 +230,7 @@ fn os_locale() -> String {
 
 /// Chromium's locale on Linux: the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set, `C` and `POSIX` as en-US.
 #[cfg(target_os = "linux")]
+#[allow(dead_code)]
 fn os_locale() -> String {
     let variable = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()));
     let locale = variable.as_deref().unwrap_or("C").split(['.', '@']).next().unwrap_or_default();
@@ -239,6 +242,7 @@ fn os_locale() -> String {
 
 /// Chromium's locale on Windows: the first of the user's preferred UI languages (`GetUserPreferredUILanguages`).
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn os_locale() -> String {
     use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
     let (mut count, mut length) = (0, 0);
@@ -255,6 +259,7 @@ fn os_locale() -> String {
     if first.is_empty() { "en-US".to_owned() } else { String::from_utf16_lossy(first) }
 }
 
+#[allow(dead_code)]
 pub fn process_zh_locale(locale: &str) -> String {
     if !locale.starts_with("zh") {
         return locale.to_owned();

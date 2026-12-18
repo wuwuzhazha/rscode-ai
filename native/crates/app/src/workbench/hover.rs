@@ -113,7 +113,7 @@ fn action_title<'a>(command: &str, title: &'a str) -> std::borrow::Cow<'a, str> 
         ("workbench.action.output.toggleOutput", _) => return crate::nls::localize_in("workbench.panel.output", title),
         ("workbench.debug.action.toggleRepl", _) => return crate::nls::localize_in("workbench.panel.repl", title),
         ("workbench.action.terminal.toggleTerminal", _) => return crate::nls::localize_in("terminal", title),
-        _ => return std::borrow::Cow::Borrowed(title),
+        _ => return crate::nls::localize_key(None, title),
     };
     crate::nls::localize_key(Some(key), title)
 }

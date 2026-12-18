@@ -130,14 +130,46 @@ pub fn resolve_nls(user_data: &Path, user_locale: &str) -> Nls {
     if user_locale == "pseudo" || user_locale.starts_with("en") {
         return Nls::english(user_locale);
     }
-    let packs = read_language_packs(user_data);
-    let Some(language) = resolve_language(&packs, user_locale) else { return Nls::english(user_locale) };
+    resolve_nls_with(&read_language_packs(user_data), user_locale)
+}
+
+/// `resolve_nls` from an explicit pack map: the first start has no `languagepacks.json` yet, so the app scans the
+/// built-in extensions' manifests and resolves from those.
+pub fn resolve_nls_with(packs: &Map<String, Value>, user_locale: &str) -> Nls {
+    if user_locale == "pseudo" || user_locale.starts_with("en") {
+        return Nls::english(user_locale);
+    }
+    let Some(language) = resolve_language(packs, user_locale) else { return Nls::english(user_locale) };
     let translations = packs[&language]["translations"].as_object().cloned().unwrap_or_default();
     let main_exists = translations.get("vscode").and_then(Value::as_str).is_some_and(|path| Path::new(path).is_file());
     if !main_exists {
         return Nls::english(user_locale);
     }
     Nls { user_locale: user_locale.into(), language, translations }
+}
+
+/// The language packs of the extension folders under `extensions_dir`, read straight from each package.json's
+/// `contributes.localizations` (before the extension host has cached `languagepacks.json`).
+pub fn scan_language_packs(extensions_dir: &Path) -> Map<String, Value> {
+    let mut installed = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(extensions_dir) {
+        for entry in entries.flatten() {
+            let location = entry.path();
+            let Ok(bytes) = std::fs::read(location.join("package.json")) else { continue };
+            let Ok(description) = serde_json::from_slice::<Value>(&bytes) else { continue };
+            if !description["contributes"]["localizations"].as_array().is_some_and(|localizations| !localizations.is_empty()) {
+                continue;
+            }
+            let id = description["publisher"]
+                .as_str()
+                .zip(description["name"].as_str())
+                .map(|(publisher, name)| format!("{publisher}.{name}"))
+                .or_else(|| description["__metadata"]["id"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            installed.push(ScannedExtension { id, location, description: std::sync::Arc::new(description) });
+        }
+    }
+    language_packs_from(&installed)
 }
 
 /// `resolveLanguagePackLanguage`.
