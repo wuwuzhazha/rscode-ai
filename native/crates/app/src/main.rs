@@ -113,6 +113,7 @@ mod settings_editor;
 #[cfg(unix)]
 mod shell_env;
 mod settings_import;
+mod setting_titles_zh;
 mod smart_snippet_inserter;
 mod snippets;
 mod split_view;

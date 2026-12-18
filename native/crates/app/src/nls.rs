@@ -193,6 +193,11 @@ fn keyed<'a>(contents: &'a Value, key: &str, english: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Whether the active language pack is Simplified Chinese (zh-cn); the port's own dictionaries are Chinese only.
+pub fn simplified_chinese() -> bool {
+    exthost::language_packs::nls().language == "zh-cn"
+}
+
 /// `localize`: the active language pack's text for an English workbench message.
 fn localize(english: &str) -> Cow<'_, str> {
     match TRANSLATIONS.get().and_then(|translations| translations.get(english)) {

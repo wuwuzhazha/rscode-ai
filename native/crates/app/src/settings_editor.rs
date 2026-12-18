@@ -332,7 +332,14 @@ fn extensions_group(groups: &[(&SettingsGroup, &Vec<usize>)], settings: &[Settin
         let mut matched: Vec<usize> = indexes.iter().copied().filter(|&index| !(exclude_advanced && has_tag(&settings[index], ADVANCED_SETTING_TAG))).collect();
         sort_settings(&mut matched, settings);
         let id = if !group.id.is_empty() && group.id != extension_id { group.id.clone() } else { group.title.clone() };
-        let child = Group { id, label: group.title.clone(), settings: matched, children: Vec::new() };
+        // A contributed section title (a "JavaScript and TypeScript" node) is a plain string, not a `localize` call:
+        // the port's word dictionary reads it the way it reads a setting category.
+        let label = if crate::nls::simplified_chinese() {
+            crate::setting_titles_zh::category_zh(&group.title).unwrap_or_else(|| group.title.clone())
+        } else {
+            group.title.clone()
+        };
+        let child = Group { id, label, settings: matched, children: Vec::new() };
         let index = match by_extension.iter().position(|(id, ..)| *id == extension_id) {
             Some(index) => index,
             None => {
@@ -641,9 +648,14 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
         None => ("", key),
     };
     let group_id = group_id.replace('/', ".");
-    let category = wordify_key(&trim_category_for_group(category, &group_id));
+    let wordified_category = wordify_key(&trim_category_for_group(category, &group_id));
+    let category = if crate::nls::simplified_chinese() {
+        crate::setting_titles_zh::category_zh(&wordified_category).unwrap_or_else(|| crate::nls::localize_key(None, &wordified_category).into_owned())
+    } else {
+        crate::nls::localize_key(None, &wordified_category).into_owned()
+    };
     if let Some(label) = display_label {
-        return (category, label.to_string());
+        return (category, crate::nls::localize_key(None, label).into_owned());
     }
     let mut label_key = last.to_string();
     if is_language_tag_setting {
@@ -651,7 +663,15 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
         let plain = plain.strip_suffix(']').unwrap_or(plain).replace("][", ", ");
         label_key = format!("$(bracket) {plain}");
     }
-    (category, wordify_key(&label_key))
+    // A wordified title is no `localize` call, so the pack has no text for most of them ("Font Size", "Auto Save");
+    // under the Simplified pack the port's own title dictionary (setting_titles_zh.rs) covers them by key and by
+    // word, the rest takes the pack's text of the wordified label where one exists.
+    let label = if crate::nls::simplified_chinese() {
+        crate::setting_titles_zh::setting_title_zh_composed(key).unwrap_or_else(|| crate::nls::localize_key(None, &wordify_key(&label_key)).into_owned())
+    } else {
+        crate::nls::localize_key(None, &wordify_key(&label_key)).into_owned()
+    };
+    (category, label)
 }
 
 /// `trimCategoryForGroup`: drops the leading part of the category the group id already names.
