@@ -9,6 +9,7 @@
 mod action_list;
 mod app_icon;
 mod accessibility_signals;
+mod ai;
 mod anything_quick_access;
 mod argv;
 mod cli;
@@ -773,11 +774,35 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                             .ok();
                         }
                         for step in screenshot_input.split(';').filter(|step| !step.trim().is_empty()) {
-                            let input = screenshot_step(step).with_context(|| format!("--screenshot-input step {step:?}"));
-                            let dispatched = input.and_then(|input| cx.update(|window, cx| window.dispatch_event(input, cx)));
-                            if let Err(error) = dispatched {
-                                eprintln!("{error:#}");
-                                std::process::exit(1);
+                            let trimmed = step.trim();
+                            if let Some(text) = trimmed.strip_prefix("text ") {
+                                // Pastes `text` into the focused input through the workbench's own paste command.
+                                let text = text.to_string();
+                                cx.update(|window, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                                    if let Ok(paste) = parse_keystroke("ctrl-v") {
+                                        window.dispatch_keystroke(paste, cx);
+                                    }
+                                })
+                                .ok();
+                            } else if let Some(coords) = trimmed.strip_prefix("click ") {
+                                let mut parts = coords.split_whitespace();
+                                let x: f32 = parts.next().and_then(|value| value.parse().ok()).unwrap_or(0.);
+                                let y: f32 = parts.next().and_then(|value| value.parse().ok()).unwrap_or(0.);
+                                let position = point(px(x), px(y));
+                                let modifiers = gpui::Modifiers::default();
+                                cx.update(|window, cx| {
+                                    let _ = window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }), cx);
+                                    let _ = window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position, modifiers, click_count: 1 }), cx);
+                                })
+                                .ok();
+                            } else {
+                                let input = screenshot_step(step).with_context(|| format!("--screenshot-input step {step:?}"));
+                                let dispatched = input.and_then(|input| cx.update(|window, cx| window.dispatch_event(input, cx)));
+                                if let Err(error) = dispatched {
+                                    eprintln!("{error:#}");
+                                    std::process::exit(1);
+                                }
                             }
                             cx.background_executor().timer(Duration::from_millis(300)).await;
                         }

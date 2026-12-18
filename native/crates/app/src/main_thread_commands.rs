@@ -52,6 +52,9 @@ fn route(proxy: &str, method: &str) -> Option<(Path, Handler)> {
     use Path::{Blocking, Forwarded, Observed};
     let route: (Path, Handler) = match (proxy, method) {
         ("MainThreadQuickOpen", _) | ("", "$cancel") => (Forwarded, |workbench, request, window, cx| workbench.handle_quick_open_request(request, window, cx)),
+        ("MainThreadLanguageModels", _) => (Forwarded, |workbench, request, _, cx| workbench.handle_language_models_request(&request.method, &request.args, cx)),
+        ("MainThreadLanguageModelTools", _) => (Forwarded, |workbench, request, _, cx| workbench.handle_language_model_tools_request(&request.method, &request.args, cx)),
+        ("MainThreadChatAgents2", _) => (Forwarded, |workbench, request, _, cx| workbench.handle_chat_agents_request(&request.method, &request.args, cx)),
         ("MainThreadMessageService", "$showMessage") => (Forwarded, |workbench, request, window, cx| workbench.show_extension_message(&request.args, window, cx)),
         ("MainThreadMessageService", _) => (Forwarded, unknown_method),
         ("MainThreadProgress", "$startProgress") => (Forwarded, |workbench, request, window, cx| workbench.start_progress(&request.args, window, cx)),

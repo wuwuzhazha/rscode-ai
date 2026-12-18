@@ -28,6 +28,7 @@ pub enum SideBarView {
     Search,
     Scm,
     Extensions,
+    Chat,
     Debug,
     Testing,
     /// A container of `viewsContainers.activitybar`, by its `workbench.view.extension.<id>` id.

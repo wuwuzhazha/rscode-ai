@@ -60,9 +60,11 @@ pub enum InputId {
     TrustedPath,
     /// One of the custom dialog's inputs (dialog.ts `inputs`).
     Dialog(usize),
+    /// The AI chat composer.
+    Chat,
 }
 
-const INPUTS: [InputId; 32] = [
+const INPUTS: [InputId; 33] = [
     InputId::QuickInput,
     InputId::Explorer,
     InputId::ExplorerFind,
@@ -95,6 +97,7 @@ const INPUTS: [InputId; 32] = [
     InputId::DebugConsoleFilter,
     InputId::TestingFilter,
     InputId::TrustedPath,
+    InputId::Chat,
 ];
 
 /// The view state of one input element.
@@ -234,6 +237,7 @@ impl Workbench {
             InputId::NotebookReplace => &self.notebook_views.find.replace_view,
             InputId::Rename => &self.rename.view,
             InputId::TrustedPath => &self.trust_editor.path_view,
+            InputId::Chat => &self.chat.view,
             InputId::Dialog(index) => self.dialog_input(index).map_or(&self.rename.view, |input| &input.view),
         }
     }
@@ -277,6 +281,7 @@ impl Workbench {
             InputId::NotebookReplace => &mut self.notebook_views.find.replace_view,
             InputId::Rename => &mut self.rename.view,
             InputId::TrustedPath => &mut self.trust_editor.path_view,
+            InputId::Chat => &mut self.chat.view,
             InputId::Dialog(index) => match self.dialogs.first_mut().and_then(|shown| shown.inputs.get_mut(index)) {
                 Some(input) => &mut input.view,
                 None => &mut self.rename.view,
@@ -320,6 +325,7 @@ impl Workbench {
             InputId::NotebookReplace => &self.notebook_views.find.replace_focus,
             InputId::Rename => &self.rename.focus,
             InputId::TrustedPath => self.trust_editor.path_focus.as_ref().unwrap_or(&self.rename.focus),
+            InputId::Chat => &self.chat.focus,
             InputId::Dialog(index) => self.dialog_input(index).map_or(&self.rename.focus, |input| &input.focus),
         }
     }
@@ -360,6 +366,7 @@ impl Workbench {
             InputId::NotebookReplace => Some(&self.notebook_views.find.replace_input),
             InputId::Rename => self.rename.widget.as_ref().map(|widget| &widget.input),
             InputId::TrustedPath => self.trust_editor.edit.as_ref().map(|(_, input)| input),
+            InputId::Chat => Some(&self.chat.composer),
             InputId::Dialog(index) => self.dialog_input(index).map(|input| &input.input),
         }
     }
@@ -515,6 +522,11 @@ impl Workbench {
                 self.edit_trusted_path_input(edit, cx);
                 Outcome::done()
             }
+            InputId::Chat => {
+                edit(&mut self.chat.composer);
+                cx.notify();
+                Outcome::done()
+            }
             InputId::Dialog(index) => {
                 if let Some(input) = self.dialogs.first_mut().and_then(|shown| shown.inputs.get_mut(index)) {
                     edit(&mut input.input);
@@ -577,7 +589,7 @@ impl Workbench {
             "editor.action.clipboardCutAction" => input.insert(None, ""),
             // The find widget's textareas and the SCM input editor keep the line breaks of what is pasted, a
             // single-line input drops them.
-            "editor.action.clipboardPasteAction" if matches!(id, InputId::Find | InputId::Replace | InputId::ScmInput) => input.insert(None, &super::find_widget::textarea_value(&pasted)),
+            "editor.action.clipboardPasteAction" if matches!(id, InputId::Find | InputId::Replace | InputId::ScmInput | InputId::Chat) => input.insert(None, &super::find_widget::textarea_value(&pasted)),
             "editor.action.clipboardPasteAction" => input.insert(None, &pasted.replace(['\r', '\n'], "")),
             _ => {}
         }))
@@ -587,6 +599,16 @@ impl Workbench {
     fn input_key_down(&mut self, id: InputId, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
+        // Chat composer: Enter sends, Shift+Enter starts a new line.
+        if id == InputId::Chat && keystroke.key == "enter" && !modifiers.alt && !modifiers.control && !modifiers.platform {
+            cx.stop_propagation();
+            if modifiers.shift {
+                self.edit_input_box(id, window, cx, |input| input.insert(None, "\n"));
+            } else {
+                self.chat_submit(window, cx);
+            }
+            return;
+        }
         // findWidget.ts `_onFindInputKeyDown`: Ctrl+Enter no keybinding took inserts a line break.
         if matches!(id, InputId::Find | InputId::Replace) && keystroke.key == "enter" && modifiers == (Modifiers { control: true, ..Modifiers::default() }) {
             cx.stop_propagation();
@@ -823,6 +845,7 @@ impl Workbench {
                 InputId::NotebookReplace => "notebook-replace-text".into(),
                 InputId::Rename => "rename-input-text".into(),
                 InputId::TrustedPath => "trusted-path-input-text".into(),
+                InputId::Chat => "chat-composer-text".into(),
                 InputId::Dialog(index) => ("dialog-input-text", index).into(),
             })
             .flex_1()

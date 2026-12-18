@@ -210,6 +210,7 @@ mod view_panes;
 mod search_editor_view;
 mod search_editor_widget;
 mod search_view;
+pub mod chat_view;
 mod scroll_locking;
 mod settings_editor_view;
 mod status_entries;
@@ -553,6 +554,8 @@ pub struct Workbench {
     pub explorer: explorer_actions::ExplorerState,
     pub side_bar_view: search_view::SideBarView,
     pub search: search_view::SearchView,
+    pub chat: chat_view::ChatView,
+    pub ai_bridge: crate::ai::bridge::AiBridge,
     list_scrolls: list_scroll::ListScrolls,
     pub search_editors: search_editor_view::SearchEditors,
     pub search_editor_widget: search_editor_widget::SearchEditorWidget,
@@ -1003,6 +1006,8 @@ impl Workbench {
             explorer: explorer_actions::ExplorerState::new(cx),
             side_bar_view: search_view::SideBarView::Explorer,
             search: search_view::SearchView::new(cx),
+            chat: chat_view::ChatView::new(cx),
+            ai_bridge: Default::default(),
             list_scrolls: Default::default(),
             search_editors: HashMap::new(),
             search_editor_widget: search_editor_widget::SearchEditorWidget::new(cx),
@@ -1147,6 +1152,7 @@ impl Workbench {
         workbench.register_type_navigation_commands();
         workbench.register_list_scroll_commands();
         workbench.register_search_actions();
+        workbench.register_chat_commands();
         workbench.register_layout_actions();
         workbench.register_customize_layout_commands();
         workbench.register_zen_mode_actions();
@@ -2020,6 +2026,9 @@ impl Workbench {
         }
         if self.side_bar_view == SideBarView::Debug {
             return self.debug_side_bar(window, cx);
+        }
+        if self.side_bar_view == SideBarView::Chat {
+            return self.chat_side_bar(window, cx);
         }
         if self.side_bar_view == SideBarView::Testing {
             let testing = vec![self.testing_view_pane(window, cx), self.test_coverage_view_pane(cx)];
