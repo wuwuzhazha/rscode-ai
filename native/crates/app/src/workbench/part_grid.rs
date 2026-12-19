@@ -500,6 +500,11 @@ impl Workbench {
     }
 
     fn stored_part_hidden(&self, part: Part) -> bool {
+        // The Secondary Side Bar holds the native AI Chat panel, which is shown on every launch (the user can hide it
+        // with the header's × or the layout toggle during the session).
+        if part == Part::AuxiliaryBar {
+            return false;
+        }
         let stored = self.workspace_storage.lock().unwrap().get(&format!("{STORAGE_PREFIX}{}", hidden_key(part))).map(|value| value == "true");
         stored.unwrap_or(match part {
             Part::SideBar => self.folder.is_none(),

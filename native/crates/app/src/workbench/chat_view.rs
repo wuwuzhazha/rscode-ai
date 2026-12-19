@@ -254,7 +254,7 @@ impl ChatView {
             expanded: HashSet::new(),
             attachments: Vec::new(),
             feedback: HashMap::new(),
-            auxiliary_active: false,
+            auxiliary_active: true,
         };
         view.push_session();
         view
