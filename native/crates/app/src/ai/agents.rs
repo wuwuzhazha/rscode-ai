@@ -47,6 +47,8 @@ impl AgentSpec {
 const BUILTIN: &[(&str, &str, &[&str], &str)] = &[
     ("claude", "Claude Code", &["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.97.0"], "Run `claude` in a terminal and sign in."),
     ("codex", "Codex", &["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"], "Run `codex login` in a terminal."),
+    ("claude-acp", "Claude Code (ACP)", &["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.97.0"], "Run `claude` in a terminal and sign in."),
+    ("codex-acp", "Codex (ACP)", &["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"], "Run `codex login` in a terminal."),
     ("deepseek-harness", "DeepSeek Harness", &["dsh", "--profile", "acp"], "Run `dsh` in a terminal and sign in."),
     ("gemini", "Gemini CLI", &["gemini", "--experimental-acp"], "Run `gemini` in a terminal and sign in."),
     ("copilot", "GitHub Copilot", &["copilot", "--acp"], "Run `copilot login` in a terminal."),
@@ -241,16 +243,26 @@ fn executable_on_path(command: &str) -> Option<PathBuf> {
 
 /// A launch resolved from an agent spec plus the provider bound to it.
 pub fn launch_settings(config: &AiConfig, spec: &AgentSpec) -> AcpSettings {
+    let mut command = spec.command.clone();
     let mut env = spec.env.clone();
+    let mut args = spec.args.clone();
+    if let Some(overrides) = config.agents.get(&spec.id) {
+        if let Some(custom) = overrides.command.as_deref().map(str::trim).filter(|custom| !custom.is_empty()) {
+            command = custom.to_string();
+        }
+        args.extend(overrides.additional_args.iter().cloned());
+        for (key, value) in &overrides.env {
+            env.insert(key.clone(), value.clone());
+        }
+    }
     for (key, value) in &config.acp.env {
         env.insert(key.clone(), value.clone());
     }
-    let mut args = spec.args.clone();
     args.extend(config.acp.args.clone());
     if let Some((_, resolved)) = super::services::resolve_binding(config, &format!("agent/{}", spec.id)) {
         let _ = super::services::apply_launch_overrides(&resolved, spec.base_id(), &mut args, &mut env);
     }
-    AcpSettings { command: spec.command.clone(), args, env, agent: spec.id.clone() }
+    AcpSettings { command, args, env, agent: spec.id.clone() }
 }
 
 /// The ACP launch settings for the active selection: the chosen agent (built-in or from `~/.rscode/agents`), with
@@ -276,6 +288,130 @@ pub fn select_agent(config: &mut AiConfig, id: &str) {
     config.acp_preset = None;
 }
 
+/// A custom agent entered in Agent Settings (OpenIDEA CustomAgentInput): written to ~/.rscode/agents/<id>.toml.
+#[derive(Clone, Debug, Default)]
+pub struct CustomAgentInput {
+    pub id: String,
+    pub name: String,
+    /// An optional built-in agent id this agent is an instance of.
+    pub base: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+/// Splits an argument string on whitespace, honoring single and double quotes (OpenIDEA parseArgs).
+pub fn split_args(text: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut current: Option<String> = None;
+    let mut quote: Option<char> = None;
+    for ch in text.trim().chars() {
+        if let Some(active) = quote {
+            if ch == active {
+                quote = None;
+            } else {
+                current.get_or_insert_with(String::new).push(ch);
+            }
+        } else if ch == '"' || ch == '\u{27}' {
+            quote = Some(ch);
+            current.get_or_insert_with(String::new);
+        } else if ch.is_whitespace() {
+            if let Some(token) = current.take() {
+                out.push(token);
+            }
+        } else {
+            current.get_or_insert_with(String::new).push(ch);
+        }
+    }
+    if quote.is_some() {
+        return Err("Close the quoted argument before applying.".into());
+    }
+    if let Some(token) = current {
+        out.push(token);
+    }
+    Ok(out)
+}
+
+/// Formats arguments so split_args reads them back (OpenIDEA formatArgs).
+pub fn format_args(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if !arg.is_empty() && arg.chars().all(|ch| ch.is_alphanumeric() || "_./:=@%+,-".contains(ch)) {
+                arg.clone()
+            } else {
+                format!("'{}'", arg.replace('\u{27}', "'\u{22}'\u{22}'"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Parses `NAME=value; OTHER=value` pairs (or one per line) into environment variables.
+pub fn parse_env(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for line in text.split([';', '\n']) {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!("Expected NAME=value: {line}"));
+        };
+        let key = key.trim();
+        if key.is_empty() || !key.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') || key.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+            return Err(format!("Expected NAME=value: {line}"));
+        }
+        env.insert(key.to_string(), value.trim().to_string());
+    }
+    Ok(env)
+}
+
+pub fn format_env(env: &BTreeMap<String, String>) -> String {
+    env.iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>().join("; ")
+}
+
+/// Writes a custom agent file to ~/.rscode/agents/<id>.toml.
+pub fn save_custom_agent(input: &CustomAgentInput) -> Result<String, String> {
+    let id = input.id.trim();
+    if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
+        return Err("Agent id may use letters, digits, '-' and '_'.".into());
+    }
+    let base = input.base.trim();
+    if input.command.trim().is_empty() && base.is_empty() {
+        return Err("Enter a command, or a base agent id to copy the launch of.".into());
+    }
+    if !base.is_empty() && builtins().iter().all(|builtin| builtin.id != base) {
+        return Err(format!("Unknown base agent '{base}'."));
+    }
+    let file = AgentFile {
+        name: Some(if input.name.trim().is_empty() { id.to_string() } else { input.name.trim().to_string() }),
+        base: (!base.is_empty()).then(|| base.to_string()),
+        driver: Some("acp".into()),
+        command: input.command.trim().to_string(),
+        args: input.args.clone(),
+        additional_args: Vec::new(),
+        env: input.env.clone(),
+        registry: None,
+    };
+    let text = toml::to_string_pretty(&file).map_err(|error| error.to_string())?;
+    let dir = agents_dir();
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    std::fs::write(dir.join(format!("{id}.toml")), text).map_err(|error| error.to_string())?;
+    Ok(id.to_string())
+}
+
+/// Removes a custom agent file from ~/.rscode/agents.
+pub fn remove_custom_agent(id: &str) -> Result<(), String> {
+    let id = id.trim();
+    if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
+        return Err("Invalid agent id.".into());
+    }
+    let path = agents_dir().join(format!("{id}.toml"));
+    if !path.is_file() {
+        return Err(format!("No custom agent file for '{id}'."));
+    }
+    std::fs::remove_file(path).map_err(|error| error.to_string())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,5 +475,39 @@ mod tests {
         config.bindings.insert("agent/claude".into(), AiSelection { service_id: "svc-1".into(), model: "claude-sonnet-4".into(), protocol: AiProtocol::Gemini, overrides: BTreeMap::new() });
         let launch = launch_settings(&config, &spec);
         assert!(!launch.env.contains_key("ANTHROPIC_BASE_URL"));
+    }
+
+    #[test]
+    fn launch_overrides_apply_command_args_and_env() {
+        let mut config = AiConfig::default();
+        config.agents.insert(
+            "claude".into(),
+            super::super::config::AgentOverride {
+                command: Some("/opt/claude-wrapper".into()),
+                additional_args: vec!["--verbose".into(), "two words".into()],
+                env: BTreeMap::from([("CLAUDE_CONFIG_DIR".to_string(), "/tmp/claude-work".to_string())]),
+            },
+        );
+        let spec = find("claude").unwrap();
+        let launch = launch_settings(&config, &spec);
+        assert_eq!(launch.command, "/opt/claude-wrapper");
+        assert!(launch.args.ends_with(&["--verbose".to_string(), "two words".to_string()]));
+        assert_eq!(launch.env.get("CLAUDE_CONFIG_DIR").map(String::as_str), Some("/tmp/claude-work"));
+    }
+
+    #[test]
+    fn argument_and_env_parsing_round_trip() {
+        let args = split_args("--acp --label 'two words' \"quoted value\"").unwrap();
+        assert_eq!(args, vec!["--acp".to_string(), "--label".to_string(), "two words".to_string(), "quoted value".to_string()]);
+        let formatted = format_args(&args);
+        assert_eq!(split_args(&formatted).unwrap(), args);
+        assert!(split_args("--flag 'unterminated").is_err());
+        let env = parse_env("A=1; B=two words\n# comment\nC=x=y").unwrap();
+        assert_eq!(env.get("A").map(String::as_str), Some("1"));
+        assert_eq!(env.get("B").map(String::as_str), Some("two words"));
+        assert_eq!(env.get("C").map(String::as_str), Some("x=y"));
+        assert_eq!(parse_env(&format_env(&env)).unwrap(), env);
+        assert!(parse_env("1BAD=value").is_err());
+        assert!(parse_env("NO_EQUALS").is_err());
     }
 }

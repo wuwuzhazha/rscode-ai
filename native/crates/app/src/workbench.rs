@@ -1323,6 +1323,7 @@ impl Workbench {
         workbench.register_store_searches(&exthost::stores::Stores::default());
         workbench.customize_theme();
         workbench.editors.set_previews_disabled(workbench.setting("workbench.editor.enablePreview") == false);
+        workbench.chat_bootstrap(cx);
         workbench
     }
 

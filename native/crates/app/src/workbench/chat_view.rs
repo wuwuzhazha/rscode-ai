@@ -131,11 +131,26 @@ pub struct ChatSession {
     pub items: Vec<ChatItem>,
     /// OpenAI-format conversation messages (without the system prompt), replayed on each turn.
     pub history: Vec<Value>,
+    /// The task's working directory (a Git worktree for "New worktree" tasks); None means the workspace root.
+    pub cwd: Option<PathBuf>,
+    /// The worktree branch (agent/<task>) when the task works in a worktree.
+    pub worktree_branch: Option<String>,
+    /// The agent or model label this task was started with.
+    pub agent_label: Option<String>,
+    /// Whether the last turn was stopped by the user (OpenIDEA's "Stopped" task group).
+    pub stopped: bool,
+    /// A restored task whose last saved state waited for a permission answer.
+    pub pending_input: bool,
+    /// Whether this session was loaded from the task store (dropped when the workspace changes).
+    pub restored: bool,
+    pub created: std::time::SystemTime,
+    pub updated: std::time::SystemTime,
 }
 
 impl ChatSession {
     fn new(id: u64) -> Self {
-        ChatSession { id, title: NEW_CHAT_TITLE.into(), items: Vec::new(), history: Vec::new() }
+        let now = std::time::SystemTime::now();
+        ChatSession { id, title: NEW_CHAT_TITLE.into(), items: Vec::new(), history: Vec::new(), cwd: None, worktree_branch: None, agent_label: None, stopped: false, pending_input: false, restored: false, created: now, updated: now }
     }
 
     /// The assistant bubble that receives the next content delta: the trailing one when it is still live, else a new one.
@@ -168,7 +183,8 @@ pub struct ChatView {
     pub cancel: Option<CancelHandle>,
     /// The MCP manager keyed by the workspace root and inline config it was built from.
     mcp: Option<(Option<PathBuf>, Vec<(String, crate::ai::config::McpServerConfig)>, Arc<McpManager>)>,
-    acp_client: Arc<Mutex<Option<Arc<AcpClient>>>>,
+    /// The running ACP agent client: its task session id, working directory and the client.
+    acp_client: Arc<Mutex<Option<(u64, PathBuf, Arc<AcpClient>)>>>,
     pub scroll: ScrollHandle,
     /// The built-in chat mode (Agent or Ask).
     pub mode: ChatMode,
@@ -178,8 +194,18 @@ pub struct ChatView {
     pub attachments: Vec<PathBuf>,
     /// Thumbs up / down state per response, keyed by `{session}:{index}`.
     pub feedback: HashMap<String, i8>,
-    /// Whether the Chat panel occupies the secondary side bar (right) rather than a primary side bar container.
+    /// Whether the Agents panel occupies the secondary side bar (right) rather than a primary side bar container.
     pub auxiliary_active: bool,
+    /// Whether the Agents tool window lists its tasks instead of showing the home/session view.
+    pub show_tasks: bool,
+    /// New Agent Task draft: work in a new Git worktree instead of the local checkout, and its base branch.
+    pub new_worktree: bool,
+    pub base_branch: Option<String>,
+    /// Cached Git state of the workspace root for the New Task "where it works" row.
+    repo: Option<(Option<PathBuf>, crate::ai::worktree::RepoInfo)>,
+    /// Whether the saved tasks of the current workspace were loaded into `sessions`.
+    tasks_checked: bool,
+    tasks_root: Option<PathBuf>,
 }
 
 pub(crate) enum ChatEvent {
@@ -255,6 +281,12 @@ impl ChatView {
             attachments: Vec::new(),
             feedback: HashMap::new(),
             auxiliary_active: true,
+            show_tasks: false,
+            new_worktree: false,
+            base_branch: None,
+            repo: None,
+            tasks_checked: false,
+            tasks_root: None,
         };
         view.push_session();
         view
@@ -366,17 +398,179 @@ impl Workbench {
         window.focus(&self.chat.focus, cx);
         self.blink_caret(InputId::Chat, window, cx);
         self.chat.scroll.scroll_to_bottom();
+        self.chat_refresh_repo(cx);
         cx.notify();
     }
 
+    /// Opens the New Agent Task page (OpenIDEA HomeEditor): a fresh draft task in the home view.
     pub(super) fn chat_new(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.chat_stop(cx);
         *self.chat.acp_client.lock().unwrap() = None;
         self.chat.composer = InputBox::default();
         self.chat.view.reset();
         self.chat.attachments.clear();
+        self.chat.show_tasks = false;
+        self.chat.new_worktree = false;
+        self.chat.base_branch = None;
         self.chat.push_session();
+        self.chat_refresh_repo(cx);
         cx.notify();
+    }
+
+    /// Called once when the workbench is built: detects Git state and loads saved tasks so the Agents panel
+    /// (visible at startup) shows the New worktree option and task history without waiting for a command.
+    pub(crate) fn chat_bootstrap(&mut self, cx: &mut Context<Self>) {
+        self.chat_refresh_repo(cx);
+    }
+
+    /// Caches whether the workspace root is a Git repository, its current branch and its local branches.
+    fn chat_refresh_repo(&mut self, cx: &mut Context<Self>) {
+        let root = workspace_root(self);
+        let info = root.as_deref().map_or_else(crate::ai::worktree::RepoInfo::default, crate::ai::worktree::repo_info);
+        if !info.is_git {
+            self.chat.new_worktree = false;
+            self.chat.base_branch = None;
+        }
+        self.chat.repo = root.map(|root| (Some(root), info));
+        self.chat_tasks_sync(cx);
+        cx.notify();
+    }
+
+    /// Loads the saved tasks of the current workspace once per workspace (OpenIDEA's task history): the task
+    /// store lives in `~/.rscode/tasks.json`, so tasks survive restarts. Restored tasks are read-only history
+    /// until continued with a fresh agent session.
+    fn chat_tasks_sync(&mut self, cx: &mut Context<Self>) {
+        let root = workspace_root(self);
+        if self.chat.tasks_checked && self.chat.tasks_root == root {
+            return;
+        }
+        self.chat.tasks_checked = true;
+        self.chat.tasks_root = root.clone();
+        let before = self.chat.sessions.len();
+        self.chat.sessions.retain(|session| !session.restored);
+        if self.chat.sessions.len() != before && self.chat.active >= self.chat.sessions.len() {
+            self.chat.active = self.chat.sessions.len().saturating_sub(1);
+        }
+        if self.chat.sessions.is_empty() {
+            self.chat.push_session();
+        }
+        if let Some(root) = root.as_deref() {
+            let store = crate::ai::tasks::load();
+            if let Some(tasks) = store.workspaces.get(&crate::ai::tasks::root_key(root)) {
+                for task in tasks {
+                    let mut session = ChatSession::new(task.id);
+                    session.restored = true;
+                    session.title = task.title.clone();
+                    session.cwd = task.cwd.clone().map(PathBuf::from);
+                    session.worktree_branch = task.worktree_branch.clone();
+                    session.agent_label = task.agent_label.clone();
+                    session.stopped = task.stopped;
+                    session.pending_input = task.needs_input;
+                    session.created = crate::ai::tasks::from_ms(task.created_ms);
+                    session.updated = crate::ai::tasks::from_ms(task.updated_ms);
+                    for (index, message) in task.messages.iter().enumerate() {
+                        match message.role.as_str() {
+                            "user" => session.items.push(ChatItem::User { text: message.text.clone() }),
+                            "assistant" => session.items.push(ChatItem::Assistant { text: message.text.clone(), thinking: String::new(), live: false }),
+                            "error" => session.items.push(ChatItem::Error(message.text.clone())),
+                            _ => session.items.push(ChatItem::Tool { id: format!("stored-{}-{index}", task.id), name: "Activity".into(), arguments: String::new(), output: Some(message.text.clone()), error: None }),
+                        }
+                    }
+                    self.chat.next_session = self.chat.next_session.max(session.id + 1);
+                    self.chat.sessions.push(session);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Writes every non-empty task of this workspace to the task store.
+    fn chat_tasks_save(&self) {
+        let Some(root) = workspace_root(self) else { return };
+        let mut tasks = Vec::new();
+        for session in &self.chat.sessions {
+            if session.items.is_empty() {
+                continue;
+            }
+            let mut messages = Vec::new();
+            for item in &session.items {
+                match item {
+                    ChatItem::User { text } => messages.push(crate::ai::tasks::StoredMessage { role: "user".into(), text: text.clone() }),
+                    ChatItem::Assistant { text, .. } => {
+                        if !text.trim().is_empty() {
+                            messages.push(crate::ai::tasks::StoredMessage { role: "assistant".into(), text: text.clone() });
+                        }
+                    }
+                    ChatItem::Tool { name, arguments, output, error, .. } => {
+                        let mut text = name.clone();
+                        if !arguments.trim().is_empty() {
+                            text = format!("{text}: {}", arguments.trim());
+                        }
+                        if let Some(output) = output.as_deref().map(str::trim).filter(|output| !output.is_empty()) {
+                            text = format!("{text}\n{}", output.chars().take(4000).collect::<String>());
+                        }
+                        if let Some(error) = error {
+                            text = format!("{text}\nError: {error}");
+                        }
+                        messages.push(crate::ai::tasks::StoredMessage { role: "tool".into(), text });
+                    }
+                    ChatItem::Edit { path, state, .. } => messages.push(crate::ai::tasks::StoredMessage { role: "tool".into(), text: format!("Edited {} ({})", path.display(), state.label()) }),
+                    ChatItem::Error(text) => messages.push(crate::ai::tasks::StoredMessage { role: "error".into(), text: text.clone() }),
+                    ChatItem::Permission { title, resolved, .. } => messages.push(crate::ai::tasks::StoredMessage { role: "tool".into(), text: format!("Permission: {title}{}", if resolved.is_some() { " (answered)" } else { "" }) }),
+                }
+            }
+            tasks.push(crate::ai::tasks::StoredTask {
+                id: session.id,
+                title: session.title.clone(),
+                cwd: session.cwd.as_ref().map(|path| path.to_string_lossy().into_owned()),
+                worktree_branch: session.worktree_branch.clone(),
+                agent_label: session.agent_label.clone(),
+                created_ms: crate::ai::tasks::time_ms(session.created),
+                updated_ms: crate::ai::tasks::time_ms(session.updated),
+                messages,
+                stopped: session.stopped,
+                needs_input: session.pending_input || task_needs_input(session),
+                failed: task_failed(session),
+            });
+        }
+        crate::ai::tasks::save_workspace(&root, tasks);
+    }
+
+    /// Lets the user pick the branch a New worktree task starts from (OpenIDEA's branch picker).
+    fn chat_pick_base_branch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let info = self.chat.repo.as_ref().map(|(_, info)| info.clone()).unwrap_or_default();
+        if info.branches.is_empty() {
+            self.notify_error("This repository has no local branches to start a worktree from.");
+            return;
+        }
+        let mut input = QuickInput::new(0, Kind::QuickPick);
+        input.placeholder = Some("Select the base branch for the new worktree".into());
+        input.match_on_description = true;
+        let current = self.chat.base_branch.clone().or_else(|| info.current.clone());
+        let items = info
+            .branches
+            .iter()
+            .enumerate()
+            .map(|(index, branch)| {
+                let selected = current.as_deref() == Some(branch.as_str());
+                let description = if info.current.as_deref() == Some(branch.as_str()) { "Current branch" } else { "Branch" };
+                Entry::Item(Item { handle: index as i64, label: branch.clone(), description: Some(description.into()), icon: Some("git-branch".into()), picked: selected, ..Item::default() })
+            })
+            .collect();
+        input.set_items(items);
+        if let Some(active) = info.branches.iter().position(|branch| current.as_deref() == Some(branch.as_str())) {
+            input.set_active_items(&[active as i64]);
+        }
+        let receiver = self.choose(input, window, cx);
+        cx.spawn_in(window, async move |workbench, cx| {
+            let Ok(Ok(value)) = receiver.await else { return };
+            let Some(branch) = value.as_i64().and_then(|index| info.branches.get(index as usize)).cloned() else { return };
+            let _ = workbench.update(cx, |workbench, cx| {
+                workbench.chat.base_branch = Some(branch);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn chat_clear(&mut self, cx: &mut Context<Self>) {
@@ -386,6 +580,7 @@ impl Workbench {
             session.history.clear();
             session.title = NEW_CHAT_TITLE.into();
         }
+        self.chat_tasks_save();
         cx.notify();
     }
 
@@ -394,7 +589,7 @@ impl Workbench {
             cancel.cancel();
         }
         if let Ok(mut guard) = self.chat.acp_client.lock() {
-            if let Some(client) = guard.take() {
+            if let Some((_, _, client)) = guard.take() {
                 client.cancel_turn();
             }
         }
@@ -402,7 +597,9 @@ impl Workbench {
             self.ai_bridge.agent_requests.retain(|_, owner| *owner != session_id);
             if let Some(session) = self.chat.session_mut(session_id) {
                 session.finish_assistant();
+                session.stopped = true;
             }
+            self.chat_tasks_save();
         }
         cx.notify();
     }
@@ -428,8 +625,32 @@ impl Workbench {
             return;
         }
         let Some(session_id) = self.chat.active_session().map(|session| session.id) else { return };
+        // OpenIDEA's "New worktree": a fresh task can run in its own Git worktree on a branch agent/<task>, leaving
+        // the user's checkout untouched.
+        if self.chat.active_session().is_some_and(|session| session.items.is_empty()) && self.chat.new_worktree {
+            let Some(root) = workspace_root(self) else {
+                self.notify_error("Open a folder before starting a task in a new worktree.");
+                return;
+            };
+            let base = self.chat.base_branch.clone();
+            match crate::ai::worktree::create(&root, &text, base.as_deref()) {
+                Ok((dir, branch)) => {
+                    if let Some(session) = self.chat.session_mut(session_id) {
+                        session.cwd = Some(dir);
+                        session.worktree_branch = Some(branch);
+                    }
+                }
+                Err(error) => {
+                    self.notify_error(format!("Could not create the worktree: {error}"));
+                    return;
+                }
+            }
+        }
+        let agent_label = self.chat_respondent_label();
         self.chat.composer = InputBox::default();
         self.chat.view.reset();
+        self.chat.show_tasks = false;
+        let now = std::time::SystemTime::now();
         if let Some(session) = self.chat.session_mut(session_id) {
             if session.title == NEW_CHAT_TITLE {
                 let title: String = text.lines().next().unwrap_or_default().trim().chars().take(42).collect();
@@ -437,8 +658,15 @@ impl Workbench {
                     session.title = if text.chars().count() > 42 { format!("{title}…") } else { title };
                 }
             }
+            if session.agent_label.is_none() {
+                session.agent_label = Some(agent_label);
+            }
+            session.updated = now;
+            session.stopped = false;
+            session.pending_input = false;
             session.items.push(ChatItem::User { text: text.clone() });
         }
+        self.chat_tasks_save();
         self.chat.scroll.scroll_to_bottom();
         cx.notify();
         self.begin_chat_turn(session_id, text, cx);
@@ -458,8 +686,9 @@ impl Workbench {
         if self.chat.config.provider == "acp" {
             let config = self.chat.config.clone();
             let workspace = workspace_root(self);
-            let root = workspace.clone().or_else(|| std::env::current_dir().ok()).unwrap_or_else(crate::ai::config::home_dir);
-            // OpenIDEA's launch layer: built-in / custom agent spec, with the bound provider's env/config injected.
+            // A "New worktree" task runs the agent in its worktree; otherwise in the workspace root.
+            let root = self.chat.session(session_id).and_then(|session| session.cwd.clone()).or_else(|| workspace.clone()).or_else(|| std::env::current_dir().ok()).unwrap_or_else(crate::ai::config::home_dir);
+            // OpenIDEA's launch layer: built-in / custom agent spec, per-agent launch overrides, with the bound provider's env/config injected.
             let launch = crate::ai::agents::acp_settings(&config);
             let mcp_servers = crate::ai::mcp::acp_servers(workspace.as_deref(), &config.mcp_servers);
             let slot = self.chat.acp_client.clone();
@@ -468,15 +697,22 @@ impl Workbench {
             let events = Arc::new(move |event: AcpEvent| {
                 let _ = events_tx.unbounded_send(ChatEvent::from_acp(event));
             });
+            let owner = session_id;
+            let workdir = root.clone();
             std::thread::spawn(move || {
                 let result = (|| -> Result<(), String> {
                     let client = {
                         let mut guard = slot.lock().unwrap();
-                        match guard.as_ref().filter(|client| !client.is_closed()) {
-                            Some(client) => client.clone(),
+                        let reusable = guard.as_ref().filter(|(session, dir, client)| *session == owner && *dir == workdir && !client.is_closed()).map(|(_, _, client)| client.clone());
+                        match reusable {
+                            Some(client) => client,
                             None => {
+                                // Each task has its own ACP session and working directory, so a new task never reuses another task's agent session.
+                                if let Some((_, _, old)) = guard.take() {
+                                    old.cancel_turn();
+                                }
                                 let client = AcpClient::spawn(&launch, &root, mcp_servers, events, cancel.clone())?;
-                                *guard = Some(client.clone());
+                                *guard = Some((owner, workdir, client.clone()));
                                 client
                             }
                         }
@@ -494,7 +730,7 @@ impl Workbench {
             let mut config = self.chat.config.clone();
             let (settings, _) = crate::ai::services::chat_openai_settings(&config);
             config.openai = settings;
-            let root = workspace_root(self);
+            let root = self.chat.session(session_id).and_then(|session| session.cwd.clone()).or_else(|| workspace_root(self));
             let context = format!("{}{}", self.chat_active_file_context(), attachments_context);
             let history = self.chat.session(session_id).map(|session| session.history.clone()).unwrap_or_default();
             let mode = self.chat.mode;
@@ -561,7 +797,9 @@ impl Workbench {
 
     pub(crate) fn chat_event(&mut self, session_id: u64, event: ChatEvent, cx: &mut Context<Self>) {
         let cancelled = self.chat.cancel.as_ref().is_some_and(CancelHandle::is_cancelled);
+        let is_finished = matches!(&event, ChatEvent::Finished { .. });
         let Some(session) = self.chat.session_mut(session_id) else { return };
+        let mut persist = false;
         match event {
             ChatEvent::Content(delta) => match session.open_assistant() {
                 ChatItem::Assistant { text, .. } => text.push_str(&delta),
@@ -624,26 +862,35 @@ impl Workbench {
             ChatEvent::Error(message) => {
                 session.finish_assistant();
                 session.items.push(ChatItem::Error(message));
+                persist = true;
             }
             ChatEvent::AcpDied(message) => {
                 session.finish_assistant();
                 if !cancelled {
                     session.items.push(ChatItem::Error(message));
                 }
+                persist = true;
             }
             ChatEvent::Permission { request_id, title, options } => {
+                session.pending_input = true;
                 session.items.push(ChatItem::Permission { request_id, title, options, resolved: None });
+                persist = true;
             }
             ChatEvent::Finished { history } => {
                 session.finish_assistant();
                 if let Some(history) = history {
                     session.history = history;
                 }
-                if self.chat.streaming == Some(session_id) {
-                    self.chat.streaming = None;
-                    self.chat.cancel = None;
-                }
+                session.updated = std::time::SystemTime::now();
+                persist = true;
             }
+        }
+        if is_finished && self.chat.streaming == Some(session_id) {
+            self.chat.streaming = None;
+            self.chat.cancel = None;
+        }
+        if persist {
+            self.chat_tasks_save();
         }
         self.chat.scroll.scroll_to_bottom();
         cx.notify();
@@ -769,7 +1016,7 @@ impl Workbench {
 
     fn chat_answer_permission(&mut self, session_id: u64, request_id: &Value, option_id: Option<&str>, label: &str, cx: &mut Context<Self>) {
         if let Ok(guard) = self.chat.acp_client.lock() {
-            if let Some(client) = guard.as_ref() {
+            if let Some((_, _, client)) = guard.as_ref() {
                 client.answer_permission(request_id.clone(), option_id);
             }
         }
@@ -782,41 +1029,10 @@ impl Workbench {
                     break;
                 }
             }
+            session.pending_input = false;
         }
+        self.chat_tasks_save();
         cx.notify();
-    }
-
-    fn chat_show_session_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a chat session".into());
-        let mut items: Vec<Entry> = self
-            .chat
-            .sessions
-            .iter()
-            .enumerate()
-            .map(|(index, session)| {
-                let description = if session.items.is_empty() { "Empty".to_string() } else { format!("{} messages", session.items.len()) };
-                Entry::Item(Item { handle: index as i64, label: session.title.clone(), description: Some(description), icon: Some("comment-discussion".into()), ..Item::default() })
-            })
-            .collect();
-        items.push(Entry::Item(Item { handle: -1, label: "New Chat".into(), description: Some("Start a new conversation".into()), icon: Some("add".into()), ..Item::default() }));
-        input.set_items(items);
-        input.set_active_items(&[self.chat.active as i64]);
-        let receiver = self.choose(input, window, cx);
-        cx.spawn_in(window, async move |workbench, cx| {
-            let Ok(Ok(value)) = receiver.await else { return };
-            let Some(handle) = value.as_i64() else { return };
-            let _ = workbench.update_in(cx, |workbench, window, cx| {
-                if handle == -1 {
-                    workbench.chat_new(window, cx);
-                } else if (handle as usize) < workbench.chat.sessions.len() {
-                    workbench.chat.active = handle as usize;
-                    workbench.chat.scroll.scroll_to_bottom();
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     fn chat_show_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1156,24 +1372,120 @@ impl Workbench {
 
     pub(super) fn chat_side_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let foreground = self.chat_foreground();
-        let title = self.side_bar_title_text("Chat".into()).child(self.chat_title_actions(cx));
+        let title = self.side_bar_title_text("Agents".into()).child(self.chat_title_actions(cx));
         let empty = self.chat.active_session().is_none_or(|session| session.items.is_empty());
-        let body: AnyElement = if empty { self.chat_welcome(cx).into_any_element() } else { self.chat_messages(cx) };
-        self.side_bar_frame()
-            .text_color(foreground)
-            .child(title)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .max_w(px(950.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .child(body)
-                    .child(self.chat_composer(window, cx)),
-            )
+        let mut body = div().flex_1().min_h_0().w_full().max_w(px(950.)).mx_auto().flex().flex_col();
+        if self.chat.show_tasks {
+            body = body.child(self.chat_task_list(cx));
+        } else if empty {
+            body = body.child(self.chat_home(window, cx));
+        } else {
+            body = body.child(self.chat_session_header()).child(self.chat_messages(cx)).child(self.chat_composer(window, cx));
+        }
+        self.side_bar_frame().text_color(foreground).child(title).child(body)
+    }
+
+    /// OpenIDEA's docked New Agent Task page: the hint line above the composer, then where the task works.
+    fn chat_home(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let muted = self.chat_muted();
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .pb(px(2.))
+            .child(div().px(px(16.)).pb(px(8.)).text_size(px(12.)).text_color(muted).child("What should the agent do?"))
+            .child(self.chat_composer(window, cx))
+            .child(self.chat_where_row(cx))
+            .into_any_element()
+    }
+
+    fn chat_where_chip(&self, id: &'static str, label: String, icon: Option<&'static str>, selected: bool, cx: &mut Context<Self>, on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) -> Stateful<Div> {
+        let foreground = self.chat_foreground();
+        let muted = self.chat_muted();
+        let hover = self.color("toolbar.hoverBackground");
+        let selected_bg = self.theme.color("badge.background").unwrap_or_else(|| foreground.opacity(0.1));
+        let color = if selected { foreground } else { muted };
+        div()
+            .id(id)
+            .flex_none()
+            .h(px(22.))
+            .px(px(4.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .cursor_pointer()
+            .when(selected, |chip| chip.bg(selected_bg))
+            .hover(move |style| style.bg(hover))
+            .text_size(px(12.))
+            .text_color(color)
+            .when_some(icon, |chip, icon| chip.child(self.icon(icon, 14., 12., color)))
+            .child(label)
+            .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| on_click(workbench, window, cx)))
+    }
+
+    /// The quiet line under the New Agent Task composer: the project folder, Local checkout / New worktree, and the base branch.
+    fn chat_where_row(&self, cx: &mut Context<Self>) -> Div {
+        let muted = self.chat_muted();
+        let root = workspace_root(self);
+        let folder = root.as_ref().and_then(|root| root.file_name()).map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "No folder".into());
+        let is_agent = self.chat.config.provider == "acp" || self.chat.config.provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX);
+        let info = self.chat.repo.as_ref().map(|(_, info)| info.clone()).unwrap_or_default();
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(2.))
+            .px(px(8.))
+            .pt(px(2.))
+            .flex_none()
+            .text_size(px(12.))
+            .text_color(muted)
+            .child(div().flex().items_center().gap(px(4.)).h(px(22.)).px(px(2.)).child(self.icon("folder", 14., 12., muted)).child(folder));
+        if is_agent && info.is_git {
+            row = row
+                .child(self.chat_where_chip("chat-where-local", "Local checkout".into(), None, !self.chat.new_worktree, cx, |workbench, _window, cx| {
+                    workbench.chat.new_worktree = false;
+                    cx.notify();
+                }))
+                .child(self.chat_where_chip("chat-where-worktree", "New worktree".into(), Some("git-branch"), self.chat.new_worktree, cx, |workbench, _window, cx| {
+                    workbench.chat.new_worktree = true;
+                    cx.notify();
+                }));
+            if self.chat.new_worktree {
+                let base = self.chat.base_branch.clone().or_else(|| info.current.clone()).unwrap_or_else(|| "HEAD".into());
+                row = row.child(self.chat_where_chip("chat-where-base", format!("Base: {base}"), Some("git-branch"), false, cx, |workbench, window, cx| workbench.chat_pick_base_branch(window, cx)));
+            }
+        } else if is_agent {
+            row = row.child(self.chat_where_chip("chat-where-local", "Local checkout".into(), None, true, cx, |_workbench, _window, _cx| {}));
+        }
+        row
+    }
+
+    /// The docked bar above a task conversation (OpenIDEA's dockedBar title): task title and its worktree branch.
+    fn chat_session_header(&self) -> Div {
+        let muted = self.chat_muted();
+        let foreground = self.chat_foreground();
+        let Some(session) = self.chat.active_session() else { return div().flex_none(); };
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(px(28.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(self.chat_border())
+            .child(self.icon("comment-discussion", 16., 13., muted))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(session.title.clone()));
+        if let Some(branch) = &session.worktree_branch {
+            bar = bar.child(div().flex_none().flex().items_center().gap(px(3.)).text_size(px(11.)).text_color(muted).child(self.icon("git-branch", 12., 11., muted)).child(branch.clone()));
+        }
+        bar
     }
 
     fn chat_icon_button(&self, id: &'static str, icon: &'static str, cx: &mut Context<Self>, on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) -> Stateful<Div> {
@@ -1200,7 +1512,10 @@ impl Workbench {
             .gap(px(2.))
             .pr(px(4.))
             .child(self.chat_icon_button("chat-new-session", "add", cx, |workbench, window, cx| workbench.chat_new(window, cx)))
-            .child(self.chat_icon_button("chat-session-history", "history", cx, |workbench, window, cx| workbench.chat_show_session_picker(window, cx)))
+            .child(self.chat_icon_button("chat-session-history", "history", cx, |workbench, _window, cx| {
+                workbench.chat.show_tasks = !workbench.chat.show_tasks;
+                cx.notify();
+            }))
             .child(self.chat_icon_button("chat-provider-settings", "settings-gear", cx, |workbench, window, cx| workbench.open_ai_settings(window, cx)))
             .child(self.chat_icon_button("chat-close-panel", "close", cx, |workbench, _window, cx| workbench.set_part_hidden(crate::workbench::layout::Part::AuxiliaryBar, true, cx)))
     }
@@ -1214,37 +1529,161 @@ impl Workbench {
         div().id("chat-messages").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.chat.scroll).child(column).into_any_element()
     }
 
-    /// The empty-chat welcome of ChatViewWelcomePart: a 40px chat-sparkle, the mode title and the disclaimer.
-    fn chat_welcome(&self, _cx: &mut Context<Self>) -> Div {
+    /// OpenIDEA's task list: the Agents tool window's sessions grouped by status (In Progress, Needs Input, Done).
+    fn chat_task_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let foreground = self.chat_foreground();
         let muted = self.chat_muted();
-        let provider = self.chat.config.provider.as_str();
-        let title = if provider == "acp" || provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
-            self.chat_respondent_label()
-        } else {
-            self.chat.mode.welcome_title().to_string()
-        };
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .px(px(16.))
-            .child(
+        let hover = self.color("toolbar.hoverBackground");
+        let link = self.color("textLink.foreground");
+        let mut list = div().flex().flex_col().w_full();
+        list = list.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(12.))
+                .pt(px(8.))
+                .pb(px(4.))
+                .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).child("Agent sessions"))
+                .child(
+                    div()
+                        .id("chat-tasks-new")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .h(px(22.))
+                        .px(px(6.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(hover))
+                        .text_size(px(12.))
+                        .text_color(link)
+                        .child(self.icon("add", 14., 12., link))
+                        .child("New Task")
+                        .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_new(window, cx))),
+                ),
+        );
+        let mut tasks: Vec<(usize, &ChatSession)> = self.chat.sessions.iter().enumerate().filter(|(_, session)| !session.items.is_empty()).collect();
+        tasks.sort_by(|a, b| b.1.updated.cmp(&a.1.updated));
+        let needs: Vec<(usize, &ChatSession)> = tasks.iter().copied().filter(|(_, session)| self.chat.streaming != Some(session.id) && task_needs_input(session)).collect();
+        let failed: Vec<(usize, &ChatSession)> = tasks.iter().copied().filter(|(_, session)| self.chat.streaming != Some(session.id) && !task_needs_input(session) && task_failed(session)).collect();
+        let running: Vec<(usize, &ChatSession)> = tasks.iter().copied().filter(|(_, session)| self.chat.streaming == Some(session.id)).collect();
+        let stopped: Vec<(usize, &ChatSession)> = tasks.iter().copied().filter(|(_, session)| self.chat.streaming != Some(session.id) && !task_needs_input(session) && !task_failed(session) && session.stopped).collect();
+        let ready: Vec<(usize, &ChatSession)> = tasks.iter().copied().filter(|(_, session)| self.chat.streaming != Some(session.id) && !task_needs_input(session) && !task_failed(session) && !session.stopped).collect();
+        let has_tasks = !tasks.is_empty();
+        // OpenIDEA's task groups in attention order: what waits for the user comes first.
+        for (label, group, tone) in [("Needs Input", needs, "warning"), ("Failed", failed, "danger"), ("Running", running, "running"), ("Stopped", stopped, "stopped"), ("Ready to Review", ready, "ready")] {
+            if group.is_empty() {
+                continue;
+            }
+            list = list.child(
                 div()
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .p(px(12.))
-                    .child(div().mb(px(24.)).child(self.icon("chat-sparkle", 40., 40., muted)))
-                    .child(div().pt(px(5.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).text_center().child(title))
-                    .child(div().w_full().max_w(px(280.)).mx_auto().mt(px(8.)).px(px(20.)).text_size(px(12.)).line_height(px(16.)).text_color(muted).text_center().child("AI responses may be inaccurate")),
-            )
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .pt(px(10.))
+                    .pb(px(2.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(muted)
+                    .child(label)
+                    .child(div().font_weight(FontWeight::NORMAL).child(group.len().to_string())),
+            );
+            for (index, session) in group {
+                let selected = self.chat.active == index && !self.chat.show_tasks;
+                let urgent = matches!(tone, "warning" | "danger");
+                let status_color = match tone {
+                    "warning" => self.color("list.warningForeground"),
+                    "danger" => self.color("errorForeground"),
+                    "running" => self.foreground_or("icon.foreground"),
+                    "stopped" => muted,
+                    _ => self.theme.color("testing.iconPassed").unwrap_or(muted),
+                };
+                let status: AnyElement = match tone {
+                    "warning" => self.icon("question", 16., 13., status_color).into_any_element(),
+                    "danger" => self.icon("error", 16., 13., status_color).into_any_element(),
+                    "running" => div().size(px(16.)).flex_none().flex().items_center().justify_center().child(self.badge_icon("loading~spin", 12., status_color)).into_any_element(),
+                    "stopped" => self.icon("stop-circle", 16., 13., status_color).into_any_element(),
+                    _ => self.icon("check", 16., 13., status_color).into_any_element(),
+                };
+                let mut info = div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(13.))
+                        .text_color(foreground)
+                        .when(urgent || tone == "running", |title| title.font_weight(FontWeight::SEMIBOLD))
+                        .child(session.title.clone()),
+                );
+                if let Some(branch) = &session.worktree_branch {
+                    info = info.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(3.))
+                            .min_w_0()
+                            .text_size(px(11.))
+                            .text_color(muted)
+                            .child(self.icon("git-branch", 12., 11., muted))
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch.clone())),
+                    );
+                }
+                let row = div()
+                    .id(("chat-task", session.id as usize))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_h(px(30.))
+                    .flex_none()
+                    .py(px(3.))
+                    .px(px(12.))
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(hover))
+                    .hover(move |style| style.bg(hover))
+                    .child(status)
+                    .child(info)
+                    .child(div().flex_none().text_size(px(11.)).text_color(muted).child(task_age(session)))
+                    .on_click(cx.listener(move |workbench, _: &ClickEvent, _window, cx| {
+                        if index < workbench.chat.sessions.len() {
+                            workbench.chat.active = index;
+                            workbench.chat.show_tasks = false;
+                            workbench.chat.scroll.scroll_to_bottom();
+                            cx.notify();
+                        }
+                    }));
+                list = list.child(row);
+            }
+        }        let body = if has_tasks {
+            list.into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .pb(px(48.))
+                .child(div().text_size(px(13.)).text_color(muted).child("No agent tasks yet"))
+                .child(
+                    div()
+                        .id("chat-tasks-empty-new")
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .text_color(link)
+                        .hover(move |style| style.opacity(0.8))
+                        .child("New Task…")
+                        .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_new(window, cx))),
+                )
+                .into_any_element()
+        };
+        div().id("chat-task-list").flex_1().min_h_0().overflow_y_scroll().child(body).into_any_element()
     }
-
     fn chat_item_view(&self, session: &ChatSession, index: usize, item: &ChatItem, cx: &mut Context<Self>) -> AnyElement {
         let session_id = session.id;
         match item {
@@ -1995,6 +2434,41 @@ fn relative_display_path(path: &Path, root: Option<&Path>) -> String {
 }
 
 /// Splits an agent command line into the program and its arguments, honoring quotes.
+/// A task waits for the user when its last event is a permission request (OpenIDEA's "Needs Input" group).
+fn task_needs_input(session: &ChatSession) -> bool {
+    if session.pending_input {
+        return true;
+    }
+    session.items.iter().rev().find_map(|item| match item {
+        ChatItem::Permission { resolved, .. } => Some(resolved.is_none()),
+        ChatItem::Assistant { .. } | ChatItem::Error { .. } => Some(false),
+        _ => None,
+    }).unwrap_or(false)
+}
+
+/// A task failed when its last consequential event is an error (OpenIDEA's "Failed" group).
+fn task_failed(session: &ChatSession) -> bool {
+    session.items.iter().rev().find_map(|item| match item {
+        ChatItem::Error(_) => Some(true),
+        ChatItem::Assistant { .. } => Some(false),
+        _ => None,
+    }).unwrap_or(false)
+}
+
+/// The task's age in the task list: minutes, hours or days since its last update.
+fn task_age(session: &ChatSession) -> String {
+    let seconds = std::time::SystemTime::now().duration_since(session.updated).map(|d| d.as_secs()).unwrap_or(0);
+    if seconds < 60 {
+        "now".into()
+    } else if seconds < 3600 {
+        format!("{}m", seconds / 60)
+    } else if seconds < 86_400 {
+        format!("{}h", seconds / 3600)
+    } else {
+        format!("{}d", seconds / 86_400)
+    }
+}
+
 #[cfg(test)]
 pub fn split_command_line(input: &str) -> (String, Vec<String>) {
     let mut parts: Vec<String> = Vec::new();

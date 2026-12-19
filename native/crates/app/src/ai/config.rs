@@ -47,6 +47,19 @@ pub struct McpServerConfig {
     pub headers: BTreeMap<String, String>,
 }
 
+/// Per-agent launch overrides chosen in Agent Settings (OpenIDEA's Launch section): executable, extra arguments and
+/// environment variables for a built-in or custom agent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiConfig {
@@ -64,6 +77,8 @@ pub struct AiConfig {
     pub bindings: BTreeMap<String, AiSelection>,
     /// Changes whenever providers or bindings are saved.
     pub revision: String,
+    /// Launch overrides per agent id (Coding Agents > Launch).
+    pub agents: BTreeMap<String, AgentOverride>,
 }
 
 impl Default for AiConfig {
@@ -77,6 +92,7 @@ impl Default for AiConfig {
             services: Vec::new(),
             bindings: BTreeMap::new(),
             revision: String::new(),
+            agents: BTreeMap::new(),
         }
     }
 }

@@ -5,7 +5,9 @@ pub mod config;
 pub mod mcp;
 pub mod openai;
 pub mod services;
+pub mod tasks;
 pub mod tools;
+pub mod worktree;
 
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
