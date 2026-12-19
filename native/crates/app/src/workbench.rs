@@ -211,6 +211,7 @@ mod search_editor_view;
 mod search_editor_widget;
 mod search_view;
 pub mod chat_view;
+mod ai_settings_view;
 mod scroll_locking;
 mod settings_editor_view;
 mod status_entries;
@@ -555,6 +556,9 @@ pub struct Workbench {
     pub side_bar_view: search_view::SideBarView,
     pub search: search_view::SearchView,
     pub chat: chat_view::ChatView,
+    /// State and inputs of the AI Settings editor page.
+    pub ai_settings: ai_settings_view::AiSettingsState,
+    ai_inputs: Vec<dialog_view::ShownInput>,
     pub ai_bridge: crate::ai::bridge::AiBridge,
     list_scrolls: list_scroll::ListScrolls,
     pub search_editors: search_editor_view::SearchEditors,
@@ -1007,6 +1011,8 @@ impl Workbench {
             side_bar_view: search_view::SideBarView::Explorer,
             search: search_view::SearchView::new(cx),
             chat: chat_view::ChatView::new(cx),
+            ai_settings: ai_settings_view::AiSettingsState::new(cx),
+            ai_inputs: Vec::new(),
             ai_bridge: Default::default(),
             list_scrolls: Default::default(),
             search_editors: HashMap::new(),
@@ -2026,9 +2032,6 @@ impl Workbench {
         }
         if self.side_bar_view == SideBarView::Debug {
             return self.debug_side_bar(window, cx);
-        }
-        if self.side_bar_view == SideBarView::Chat {
-            return self.chat_side_bar(window, cx);
         }
         if self.side_bar_view == SideBarView::Testing {
             let testing = vec![self.testing_view_pane(window, cx), self.test_coverage_view_pane(cx)];

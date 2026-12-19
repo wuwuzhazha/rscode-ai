@@ -458,6 +458,10 @@ impl Workbench {
     /// other tooltip and the toolbar's `highlightToggledItems` background), then Hide Secondary Side Bar while
     /// `workbench.activityBar.location` is `default`.
     pub(super) fn auxiliary_bar_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // The native AI Chat panel uses the Secondary Side Bar on the right, as VS Code's Chat does.
+        if self.chat.auxiliary_active {
+            return self.pane_composite_card(Part::AuxiliaryBar, "sideBar.background").child(self.chat_side_bar(window, cx));
+        }
         let maximized = self.is_auxiliary_bar_maximized();
         let maximize_title = if maximized { "Restore Secondary Side Bar" } else { "Maximize Secondary Side Bar" };
         let mut actions = vec![("screen-full", maximize_title, "workbench.action.toggleMaximizedAuxiliaryBar", maximized)];

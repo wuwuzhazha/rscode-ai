@@ -1,8 +1,10 @@
 pub mod acp;
+pub mod agents;
 pub mod bridge;
 pub mod config;
 pub mod mcp;
 pub mod openai;
+pub mod services;
 pub mod tools;
 
 use std::process::Command;

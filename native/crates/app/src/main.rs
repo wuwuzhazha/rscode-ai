@@ -777,11 +777,40 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                             let trimmed = step.trim();
                             if let Some(text) = trimmed.strip_prefix("text ") {
                                 // Pastes `text` into the focused input through the workbench's own paste command.
+                                // Another process can hold the clipboard briefly, so write until it reads back.
                                 let text = text.to_string();
+                                let mut pasted = false;
+                                for _ in 0..10 {
+                                    let written = cx
+                                        .update(|_, cx| {
+                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                                            cx.read_from_clipboard().and_then(|item| item.text())
+                                        })
+                                        .ok()
+                                        .flatten();
+                                    if written.as_deref() == Some(text.as_str()) {
+                                        pasted = true;
+                                        break;
+                                    }
+                                    cx.background_executor().timer(Duration::from_millis(50)).await;
+                                }
                                 cx.update(|window, cx| {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                                    if let Ok(paste) = parse_keystroke("ctrl-v") {
-                                        window.dispatch_keystroke(paste, cx);
+                                    if pasted {
+                                        if let Ok(paste) = parse_keystroke("ctrl-v") {
+                                            window.dispatch_keystroke(paste, cx);
+                                        }
+                                    } else {
+                                        // The clipboard is held by another process: type through the text input handler instead.
+                                        for ch in text.chars() {
+                                            let keystroke = if ch == '\n' {
+                                                parse_keystroke("enter").ok()
+                                            } else {
+                                                Some(gpui::Keystroke { modifiers: gpui::Modifiers::default(), key: ch.to_string(), key_char: Some(ch.to_string()) })
+                                            };
+                                            if let Some(keystroke) = keystroke {
+                                                window.dispatch_keystroke(keystroke, cx);
+                                            }
+                                        }
                                     }
                                 })
                                 .ok();

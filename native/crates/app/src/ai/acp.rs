@@ -44,10 +44,12 @@ pub struct AcpClient {
     closed: AtomicBool,
     cancel: CancelHandle,
     cwd: PathBuf,
+    /// External MCP servers handed to the agent in `session/new` (ACP's `mcpServers`).
+    mcp_servers: Vec<Value>,
 }
 
 impl AcpClient {
-    pub fn spawn(settings: &AcpSettings, cwd: &Path, events: Arc<dyn Fn(AcpEvent) + Send + Sync>, cancel: CancelHandle) -> Result<Arc<Self>, String> {
+    pub fn spawn(settings: &AcpSettings, cwd: &Path, mcp_servers: Vec<Value>, events: Arc<dyn Fn(AcpEvent) + Send + Sync>, cancel: CancelHandle) -> Result<Arc<Self>, String> {
         let command_line = settings.command.trim();
         if command_line.is_empty() {
             return Err("No ACP agent is configured. Pick an agent from the model menu or run AI: Configure ACP Agent.".into());
@@ -72,6 +74,7 @@ impl AcpClient {
             closed: AtomicBool::new(false),
             cancel,
             cwd: cwd.to_path_buf(),
+            mcp_servers,
         });
         std::thread::spawn(move || {
             let mut text = String::new();
@@ -105,7 +108,7 @@ impl AcpClient {
             return Ok(id);
         }
         let root = self.cwd.to_string_lossy().to_string();
-        let result = self.request("session/new", json!({ "cwd": root, "mcpServers": [] }))?;
+        let result = self.request("session/new", json!({ "cwd": root, "mcpServers": self.mcp_servers }))?;
         let id = result["sessionId"].as_str().ok_or_else(|| format!("ACP agent did not return a sessionId: {result}"))?.to_string();
         *self.session_id.lock().unwrap() = Some(id.clone());
         Ok(id)
@@ -125,7 +128,11 @@ impl AcpClient {
         let _ = self.respond(&request_id, result);
     }
 
+    /// Asks the agent to stop the turn (`session/cancel`), then cancels the in-flight HTTP/process work.
     pub fn cancel_turn(&self) {
+        if let Some(session) = self.session_id.lock().unwrap().clone() {
+            let _ = self.send(&json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": session } }));
+        }
         self.cancel.cancel();
     }
 

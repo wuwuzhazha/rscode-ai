@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::services::{AiSelection, AiService};
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpenAiSettings {
@@ -25,6 +27,8 @@ impl Default for OpenAiSettings {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AcpSettings {
+    /// Agent id from the built-in / `~/.rscode/agents` catalogue; empty launches `command` directly.
+    pub agent: String,
     pub command: String,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
@@ -54,11 +58,26 @@ pub struct AiConfig {
     pub mcp_servers: BTreeMap<String, McpServerConfig>,
     /// Last ACP agent preset command when the user picked one.
     pub acp_preset: Option<String>,
+    /// Shared AI providers (OpenIDEA model services): base URL, key and models per provider.
+    pub services: Vec<AiService>,
+    /// Provider models bound to consumers: `chat` (built-in chat) or `agent/<agent id>`.
+    pub bindings: BTreeMap<String, AiSelection>,
+    /// Changes whenever providers or bindings are saved.
+    pub revision: String,
 }
 
 impl Default for AiConfig {
     fn default() -> Self {
-        AiConfig { provider: "openai".into(), openai: OpenAiSettings::default(), acp: AcpSettings::default(), mcp_servers: BTreeMap::new(), acp_preset: None }
+        AiConfig {
+            provider: "openai".into(),
+            openai: OpenAiSettings::default(),
+            acp: AcpSettings::default(),
+            mcp_servers: BTreeMap::new(),
+            acp_preset: None,
+            services: Vec::new(),
+            bindings: BTreeMap::new(),
+            revision: String::new(),
+        }
     }
 }
 
@@ -92,6 +111,7 @@ impl AiConfig {
         if let Ok(value) = std::env::var("RSCODE_ACP_AGENT") {
             if !value.trim().is_empty() {
                 config.acp.command = value;
+                config.acp.agent.clear();
             }
         }
         if config.openai.model.trim().is_empty() {
@@ -108,7 +128,9 @@ impl AiConfig {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let mut saved = self.clone();
+        saved.revision = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| duration.as_millis()).unwrap_or_default(), self.services.len() + self.bindings.len());
+        let text = serde_json::to_string_pretty(&saved).map_err(std::io::Error::other)?;
         std::fs::write(path, text)
     }
 }

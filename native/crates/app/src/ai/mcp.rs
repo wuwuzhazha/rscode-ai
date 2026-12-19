@@ -301,6 +301,25 @@ pub fn load_configs(workspace_root: Option<&Path>, inline: &BTreeMap<String, Mcp
     merged.into_iter().collect()
 }
 
+/// The configured MCP servers in ACP's `mcpServers` shape, so coding agents launched over ACP receive the same
+/// servers the built-in chat uses (.mcp.json, .vscode/mcp.json, ~/.rscode/mcp.json and ai.json).
+pub fn acp_servers(workspace_root: Option<&Path>, inline: &BTreeMap<String, McpServerConfig>) -> Vec<Value> {
+    load_configs(workspace_root, inline)
+        .into_iter()
+        .filter_map(|(name, config)| {
+            if let Some(url) = config.url.as_deref().filter(|url| !url.is_empty()) {
+                let kind = if config.kind.as_deref() == Some("sse") { "sse" } else { "http" };
+                let headers: Vec<Value> = config.headers.iter().map(|(key, value)| json!({ "name": key, "value": value })).collect();
+                Some(json!({ "type": kind, "name": name, "url": url, "headers": headers }))
+            } else {
+                let command = config.command.as_deref().filter(|command| !command.is_empty())?;
+                let env: Vec<Value> = config.env.iter().map(|(key, value)| json!({ "name": key, "value": value })).collect();
+                Some(json!({ "name": name, "command": command, "args": config.args, "env": env }))
+            }
+        })
+        .collect()
+}
+
 pub struct McpManager {
     workspace_root: Option<PathBuf>,
     configs: Vec<(String, McpServerConfig)>,

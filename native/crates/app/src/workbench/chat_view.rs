@@ -2,12 +2,13 @@
 //! native diff edit proposals with Accept/Reject, ACP permission prompts and a multiline composer. Background work
 //! runs on std threads (or the ACP agent process) and streams `ChatEvent`s back to the GPUI foreground.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
-use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px};
+use gpui::{AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px, relative, transparent_black};
 use serde_json::{Value, json};
 
 use super::Workbench;
@@ -48,6 +49,45 @@ impl EditState {
             EditState::Accepted => "Accepted",
             EditState::Rejected => "Rejected",
             EditState::Failed => "Failed",
+        }
+    }
+}
+
+/// The built-in chat modes, matching upstream's built-in `ChatMode` entries (chatModes.ts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatMode {
+    Agent,
+    Ask,
+}
+
+impl ChatMode {
+    const ALL: [ChatMode; 2] = [ChatMode::Agent, ChatMode::Ask];
+
+    fn label(self) -> &'static str {
+        match self {
+            ChatMode::Agent => "Agent",
+            ChatMode::Ask => "Ask",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            ChatMode::Agent => "Describe what to build",
+            ChatMode::Ask => "Explore and understand your code",
+        }
+    }
+
+    fn welcome_title(self) -> &'static str {
+        match self {
+            ChatMode::Agent => "Build with Agent",
+            ChatMode::Ask => "Ask about your code",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            ChatMode::Agent => "agent",
+            ChatMode::Ask => "question",
         }
     }
 }
@@ -130,6 +170,16 @@ pub struct ChatView {
     mcp: Option<(Option<PathBuf>, Vec<(String, crate::ai::config::McpServerConfig)>, Arc<McpManager>)>,
     acp_client: Arc<Mutex<Option<Arc<AcpClient>>>>,
     pub scroll: ScrollHandle,
+    /// The built-in chat mode (Agent or Ask).
+    pub mode: ChatMode,
+    /// Collapsible sections (thinking, tool output) the user expanded, keyed by session and item.
+    pub expanded: HashSet<String>,
+    /// Files attached to the next prompt from the Add Context picker.
+    pub attachments: Vec<PathBuf>,
+    /// Thumbs up / down state per response, keyed by `{session}:{index}`.
+    pub feedback: HashMap<String, i8>,
+    /// Whether the Chat panel occupies the secondary side bar (right) rather than a primary side bar container.
+    pub auxiliary_active: bool,
 }
 
 pub(crate) enum ChatEvent {
@@ -165,15 +215,22 @@ fn workspace_root(workbench: &Workbench) -> Option<PathBuf> {
     workbench.workspace().and_then(|workspace| workspace.folders.first()).and_then(|folder| folder.local_path()).map(Path::to_path_buf)
 }
 
-fn system_prompt(root: Option<&Path>) -> String {
+fn system_prompt(root: Option<&Path>, mode: ChatMode) -> String {
     let root_line = root.map(|root| format!("The workspace root is {}.", root.display())).unwrap_or_else(|| "No workspace folder is open.".to_string());
-    format!(
-        "You are RSCode's built-in AI coding assistant, working inside the user's editor. {root_line}\n\
-         Use read_file, list_files and search_files to inspect the project before answering questions about code. \
-         When the user asks for a code change, call propose_file_edit with the complete new contents of the file. \
-         The change opens as a native diff that the user accepts or rejects; you do not apply edits directly and must not claim an edit is applied until the user accepts it. \
-         Prefer small, focused edits. Format answers as concise Markdown and put file paths in backticks."
-    )
+    match mode {
+        ChatMode::Ask => format!(
+            "You are RSCode's built-in AI assistant, working inside the user's editor. {root_line}\n\
+             Answer the user's questions about the workspace and code clearly and concisely in Markdown. \
+             Do not modify files or propose edits in Ask mode. Put file paths in backticks."
+        ),
+        ChatMode::Agent => format!(
+            "You are RSCode's built-in AI coding assistant, working inside the user's editor. {root_line}\n\
+             Use read_file, list_files and search_files to inspect the project before answering questions about code. \
+             When the user asks for a code change, call propose_file_edit with the complete new contents of the file. \
+             The change opens as a native diff that the user accepts or rejects; you do not apply edits directly and must not claim an edit is applied until the user accepts it. \
+             Prefer small, focused edits. Format answers as concise Markdown and put file paths in backticks."
+        ),
+    }
 }
 
 impl ChatView {
@@ -193,9 +250,19 @@ impl ChatView {
             mcp: None,
             acp_client: Arc::new(Mutex::new(None)),
             scroll: ScrollHandle::new(),
+            mode: ChatMode::Agent,
+            expanded: HashSet::new(),
+            attachments: Vec::new(),
+            feedback: HashMap::new(),
+            auxiliary_active: false,
         };
         view.push_session();
         view
+    }
+
+    /// Drops the running ACP agent process so the next turn launches it with fresh config or bindings.
+    pub(crate) fn reset_acp_client(&self) {
+        *self.acp_client.lock().unwrap() = None;
     }
 
     fn push_session(&mut self) {
@@ -222,14 +289,6 @@ impl ChatView {
         self.streaming.is_some()
     }
 
-    pub fn provider_label(&self) -> String {
-        if self.config.provider == "acp" {
-            let command = self.config.acp.command.trim();
-            if command.is_empty() { "ACP agent".into() } else { format!("ACP · {command}") }
-        } else {
-            self.config.openai.model.clone()
-        }
-    }
 }
 
 impl Workbench {
@@ -273,11 +332,15 @@ impl Workbench {
             Outcome::done()
         });
         self.commands.register("workbench.action.chat.configureProvider", |workbench, _, window, cx| {
-            workbench.chat_configure_provider(window, cx);
+            workbench.open_ai_settings(window, cx);
             Outcome::done()
         });
         self.commands.register("workbench.action.chat.configureAcp", |workbench, _, window, cx| {
-            workbench.chat_configure_acp(window, cx);
+            workbench.open_ai_settings(window, cx);
+            Outcome::done()
+        });
+        self.commands.register("workbench.action.chat.openSettings", |workbench, _, window, cx| {
+            workbench.open_ai_settings(window, cx);
             Outcome::done()
         });
         self.commands.register("workbench.action.chat.selectModel", |workbench, _, window, cx| {
@@ -297,7 +360,9 @@ impl Workbench {
     }
 
     pub(super) fn chat_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_view_container(CHAT_CONTAINER, cx);
+        // Chat lives in VS Code's Secondary Side Bar (Auxiliary Bar), on the right of the editor.
+        self.chat.auxiliary_active = true;
+        self.set_part_hidden(crate::workbench::layout::Part::AuxiliaryBar, false, cx);
         window.focus(&self.chat.focus, cx);
         self.blink_caret(InputId::Chat, window, cx);
         self.chat.scroll.scroll_to_bottom();
@@ -309,6 +374,7 @@ impl Workbench {
         *self.chat.acp_client.lock().unwrap() = None;
         self.chat.composer = InputBox::default();
         self.chat.view.reset();
+        self.chat.attachments.clear();
         self.chat.push_session();
         cx.notify();
     }
@@ -379,6 +445,8 @@ impl Workbench {
     }
 
     fn begin_chat_turn(&mut self, session_id: u64, text: String, cx: &mut Context<Self>) {
+        let attachments_context = self.chat_attachments_context();
+        self.chat.attachments.clear();
         if self.chat.config.provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
             self.begin_agent_turn(session_id, text, cx);
             return;
@@ -389,7 +457,11 @@ impl Workbench {
         let (tx, mut rx) = unbounded::<ChatEvent>();
         if self.chat.config.provider == "acp" {
             let config = self.chat.config.clone();
-            let root = workspace_root(self).or_else(|| std::env::current_dir().ok()).unwrap_or_else(crate::ai::config::home_dir);
+            let workspace = workspace_root(self);
+            let root = workspace.clone().or_else(|| std::env::current_dir().ok()).unwrap_or_else(crate::ai::config::home_dir);
+            // OpenIDEA's launch layer: built-in / custom agent spec, with the bound provider's env/config injected.
+            let launch = crate::ai::agents::acp_settings(&config);
+            let mcp_servers = crate::ai::mcp::acp_servers(workspace.as_deref(), &config.mcp_servers);
             let slot = self.chat.acp_client.clone();
             let tx_thread = tx.clone();
             let events_tx = tx.clone();
@@ -403,7 +475,7 @@ impl Workbench {
                         match guard.as_ref().filter(|client| !client.is_closed()) {
                             Some(client) => client.clone(),
                             None => {
-                                let client = AcpClient::spawn(&config.acp, &root, events, cancel.clone())?;
+                                let client = AcpClient::spawn(&launch, &root, mcp_servers, events, cancel.clone())?;
                                 *guard = Some(client.clone());
                                 client
                             }
@@ -419,12 +491,15 @@ impl Workbench {
                 let _ = tx_thread.unbounded_send(ChatEvent::Finished { history: None });
             });
         } else {
-            let config = self.chat.config.clone();
+            let mut config = self.chat.config.clone();
+            let (settings, _) = crate::ai::services::chat_openai_settings(&config);
+            config.openai = settings;
             let root = workspace_root(self);
-            let context = self.chat_active_file_context();
+            let context = format!("{}{}", self.chat_active_file_context(), attachments_context);
             let history = self.chat.session(session_id).map(|session| session.history.clone()).unwrap_or_default();
+            let mode = self.chat.mode;
             let mcp = self.ensure_mcp();
-            std::thread::spawn(move || run_openai_turn(config, root, context, history, text, mcp, cancel, tx));
+            std::thread::spawn(move || run_openai_turn(config, root, context, history, text, mode, mcp, cancel, tx));
         }
         cx.spawn(async move |workbench, cx| {
             while let Some(event) = rx.next().await {
@@ -746,72 +821,108 @@ impl Workbench {
 
     fn chat_show_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.chat.config.clone();
+        let catalogue = crate::ai::agents::load();
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some("Select a model or agent".into());
         input.match_on_description = true;
         let mut items = Vec::new();
-        for (index, model) in config.openai.models.iter().enumerate() {
-            let current = config.provider != "acp" && config.openai.model == *model;
-            let description = if current { "OpenAI-compatible · current" } else { "OpenAI-compatible" };
-            items.push(Entry::Item(Item { handle: index as i64, label: model.clone(), description: Some(description.into()), detail: Some(config.openai.base_url.clone()), icon: Some("sparkle".into()), ..Item::default() }));
+        let (_, active_chat_model) = crate::ai::services::chat_openai_settings(&config);
+        for (index, model) in config.openai.models.iter().enumerate().take(900) {
+            let current = config.provider == "openai" && !config.bindings.contains_key("chat") && active_chat_model == *model;
+            let description = if current { "Built-in Chat · current" } else { "Built-in Chat" };
+            items.push(Entry::Item(Item { handle: index as i64, label: model.clone(), description: Some(description.into()), detail: Some(config.openai.base_url.clone()), icon: Some("sparkle".into()), picked: current, ..Item::default() }));
         }
-        let acp_label = if config.acp.command.trim().is_empty() { "ACP agent…".to_string() } else { format!("ACP: {}", config.acp.command) };
-        let acp_description = if config.provider == "acp" { "Agent Client Protocol · current" } else { "Agent Client Protocol" };
-        items.push(Entry::Item(Item { handle: 1000, label: acp_label, description: Some(acp_description.into()), icon: Some("robot".into()), ..Item::default() }));
+        if config.provider == "openai"
+            && let Some((service, resolved)) = crate::ai::services::resolve_binding(&config, "chat")
+        {
+            items.push(Entry::Item(Item { handle: 900, label: resolved.model.clone(), description: Some(format!("{} · Built-in Chat · current", service.name)), detail: Some(service.base_url.clone()), icon: Some("sparkle".into()), picked: true, ..Item::default() }));
+        }
+        for (index, spec) in catalogue.iter().enumerate().take(1000) {
+            let current = config.provider == "acp" && config.acp.agent == spec.id;
+            let installed = crate::ai::agents::is_installed(spec);
+            let mut description = if current { "Coding Agent · current".to_string() } else { "Coding Agent".to_string() };
+            if let Some((service, resolved)) = crate::ai::services::resolve_binding(&config, &format!("agent/{}", spec.id)) {
+                description.push_str(&format!(" · {} / {}", service.name, resolved.model));
+            } else if !installed {
+                description.push_str(" · not found on PATH");
+            }
+            items.push(Entry::Item(Item {
+                handle: 3000 + index as i64,
+                label: spec.name.clone(),
+                description: Some(description),
+                detail: Some(format!("{} · {}", spec.command_line(), spec.login_hint)),
+                icon: Some(if installed { "robot".into() } else { "warning".into() }),
+                picked: current,
+                ..Item::default()
+            }));
+        }
+        if config.acp.agent.trim().is_empty() && !config.acp.command.trim().is_empty() {
+            let current = config.provider == "acp";
+            items.push(Entry::Item(Item { handle: 1000, label: format!("ACP: {}", config.acp.command), description: Some(if current { "Agent Client Protocol · current".into() } else { "Agent Client Protocol".into() }), icon: Some("robot".into()), picked: current, ..Item::default() }));
+        }
         let agents = self.ai_bridge.agents.clone();
-        for (index, agent) in agents.iter().enumerate() {
+        for (index, agent) in agents.iter().enumerate().take(1000) {
             let current = config.provider == format!("{}{}", crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX, agent.id);
             let description = if current { format!("Chat participant · {} · current", agent.extension) } else { format!("Chat participant · {}", agent.extension) };
-            items.push(Entry::Item(Item { handle: 2000 + index as i64, label: agent.label.clone(), description: Some(description), icon: Some("comment-discussion".into()), ..Item::default() }));
+            items.push(Entry::Item(Item { handle: 2000 + index as i64, label: agent.label.clone(), description: Some(description), icon: Some("comment-discussion".into()), picked: current, ..Item::default() }));
         }
-        items.push(Entry::Item(Item { handle: 1001, label: "Add model…".into(), description: Some("Add a model name to the OpenAI-compatible provider".into()), icon: Some("add".into()), ..Item::default() }));
-        items.push(Entry::Item(Item { handle: 1002, label: "Configure OpenAI-compatible provider…".into(), description: Some("Base URL, API key and model".into()), icon: Some("settings-gear".into()), ..Item::default() }));
-        items.push(Entry::Item(Item { handle: 1003, label: "Configure ACP agent…".into(), description: Some("Command line of a coding agent that speaks Agent Client Protocol".into()), icon: Some("settings-gear".into()), ..Item::default() }));
+        for (service_index, service) in config.services.iter().enumerate().take(100) {
+            for (model_index, model) in service.models.iter().enumerate().take(1000) {
+                if !model.enabled {
+                    continue;
+                }
+                let chat_bound = config.bindings.get("chat").is_some_and(|selection| selection.service_id == service.id && selection.model == model.id && selection.protocol == model.protocol);
+                let agent_names: Vec<String> = config
+                    .bindings
+                    .iter()
+                    .filter(|(key, selection)| key.starts_with("agent/") && selection.service_id == service.id && selection.model == model.id && selection.protocol == model.protocol)
+                    .map(|(key, _)| key.trim_start_matches("agent/").to_string())
+                    .collect();
+                let mut description = format!("{} · {}", service.name, model.protocol.label());
+                if chat_bound {
+                    description.push_str(" · Chat");
+                }
+                if !agent_names.is_empty() {
+                    description.push_str(&format!(" · {}", agent_names.join(", ")));
+                }
+                let current = chat_bound || (config.provider == "acp" && agent_names.iter().any(|agent| *agent == config.acp.agent));
+                items.push(Entry::Item(Item {
+                    handle: 10000 + service_index as i64 * 1000 + model_index as i64,
+                    label: model.id.clone(),
+                    description: Some(description),
+                    detail: Some(service.base_url.clone()),
+                    icon: Some("settings-gear".into()),
+                    picked: current,
+                    ..Item::default()
+                }));
+            }
+        }
+        items.push(Entry::Item(Item { handle: 5004, label: "AI Settings…".into(), description: Some("Providers, models, bindings, built-in chat endpoint and coding agents".into()), icon: Some("settings-gear".into()), ..Item::default() }));
         input.set_items(items);
         let receiver = self.choose(input, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Ok(value)) = receiver.await else { return };
             let Some(handle) = value.as_i64() else { return };
             match handle {
-                1000 => {
-                    let _ = workbench.update_in(cx, |workbench, window, cx| {
-                        if workbench.chat.config.acp.command.trim().is_empty() {
-                            workbench.chat_configure_acp(window, cx);
-                        } else {
-                            workbench.chat.config.provider = "acp".into();
-                            workbench.save_chat_config(cx);
-                            cx.notify();
-                        }
-                    });
-                }
-                1001 => {
-                    let model = workbench.update_in(cx, |workbench, window, cx| {
-                        let mut input = QuickInput::new(0, Kind::InputBox);
-                        input.title = Some("Add Model".into());
-                        input.prompt = Some("Model name".into());
-                        input.placeholder = Some("for example gpt-4o-mini".into());
-                        workbench.ask_input(input, window, cx)
-                    });
-                    let Ok(model) = model else { return };
-                    let Ok(Ok(value)) = model.await else { return };
-                    let Some(model) = value.as_str().map(|model| model.trim().to_string()).filter(|model| !model.is_empty()) else { return };
+                900 => {}
+                0..900 => {
                     let _ = workbench.update(cx, |workbench, cx| {
-                        if !workbench.chat.config.openai.models.iter().any(|known| known == &model) {
-                            workbench.chat.config.openai.models.push(model.clone());
+                        if let Some(model) = workbench.chat.config.openai.models.get(handle as usize).cloned() {
+                            workbench.chat.config.openai.model = model;
+                            workbench.chat.config.provider = "openai".into();
+                            workbench.chat.config.bindings.remove("chat");
+                            workbench.save_chat_config(cx);
                         }
-                        workbench.chat.config.openai.model = model;
-                        workbench.chat.config.provider = "openai".into();
-                        workbench.save_chat_config(cx);
-                        cx.notify();
                     });
                 }
-                1002 => {
-                    let _ = workbench.update_in(cx, |workbench, window, cx| workbench.chat_configure_provider(window, cx));
+                1000 => {
+                    let _ = workbench.update(cx, |workbench, cx| {
+                        workbench.chat.config.provider = "acp".into();
+                        workbench.chat.config.acp.agent.clear();
+                        workbench.save_chat_config(cx);
+                    });
                 }
-                1003 => {
-                    let _ = workbench.update_in(cx, |workbench, window, cx| workbench.chat_configure_acp(window, cx));
-                }
-                handle if handle >= 2000 => {
+                handle if (2000..3000).contains(&handle) => {
                     let _ = workbench.update(cx, |workbench, cx| {
                         if let Some(agent) = workbench.ai_bridge.agents.get((handle - 2000) as usize).cloned() {
                             workbench.chat.config.provider = format!("{}{}", crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX, agent.id);
@@ -819,15 +930,69 @@ impl Workbench {
                         }
                     });
                 }
-                index if index >= 0 => {
+                handle if (3000..4000).contains(&handle) => {
                     let _ = workbench.update(cx, |workbench, cx| {
-                        if let Some(model) = workbench.chat.config.openai.models.get(index as usize).cloned() {
-                            workbench.chat.config.openai.model = model;
-                            workbench.chat.config.provider = "openai".into();
+                        if let Some(spec) = catalogue.get((handle - 3000) as usize) {
+                            crate::ai::agents::select_agent(&mut workbench.chat.config, &spec.id);
+                            workbench.chat.reset_acp_client();
                             workbench.save_chat_config(cx);
-                            cx.notify();
                         }
                     });
+                }
+                5004 => {
+                    let _ = workbench.update_in(cx, |workbench, window, cx| workbench.open_ai_settings(window, cx));
+                }
+                handle if handle >= 10000 => {
+                    let offset = (handle - 10000) as usize;
+                    let service_index = offset / 1000;
+                    let model_index = offset % 1000;
+                    let message = workbench
+                        .update_in(cx, |workbench, window, cx| {
+                            let Some(service) = workbench.chat.config.services.get(service_index).cloned() else { return None };
+                            let Some(model) = service.models.get(model_index).cloned() else { return None };
+                            let selection = crate::ai::services::AiSelection { service_id: service.id.clone(), model: model.id.clone(), protocol: model.protocol, overrides: std::collections::BTreeMap::new() };
+                            if model.protocol == crate::ai::services::AiProtocol::ChatCompletions {
+                                workbench.chat.config.bindings.insert("chat".into(), selection);
+                                workbench.chat.config.provider = "openai".into();
+                                workbench.chat.reset_acp_client();
+                                workbench.save_chat_config(cx);
+                                return None;
+                            }
+                            // Non-chat protocols target a coding agent: prefer an agent already bound to this model, else the active agent when compatible.
+                            let bound_agent = workbench
+                                .chat
+                                .config
+                                .bindings
+                                .iter()
+                                .find(|(key, existing)| key.starts_with("agent/") && existing.service_id == service.id && existing.model == model.id && existing.protocol == model.protocol)
+                                .map(|(key, _)| key.trim_start_matches("agent/").to_string());
+                            if let Some(agent_id) = bound_agent
+                                && let Some(spec) = crate::ai::agents::find(&agent_id)
+                                && crate::ai::services::agent_accepts_protocol(spec.base_id(), model.protocol)
+                            {
+                                crate::ai::agents::select_agent(&mut workbench.chat.config, &agent_id);
+                                workbench.chat.reset_acp_client();
+                                workbench.save_chat_config(cx);
+                                return None;
+                            }
+                            let active_agent = workbench.chat.config.acp.agent.trim().to_string();
+                            if let Some(spec) = crate::ai::agents::find(&active_agent)
+                                && crate::ai::services::agent_accepts_protocol(spec.base_id(), model.protocol)
+                            {
+                                workbench.chat.config.bindings.insert(format!("agent/{active_agent}"), selection);
+                                crate::ai::agents::select_agent(&mut workbench.chat.config, &active_agent);
+                                workbench.chat.reset_acp_client();
+                                workbench.save_chat_config(cx);
+                                return None;
+                            }
+                            workbench.open_ai_settings(window, cx);
+                            Some(format!("{} cannot back Built-in Chat. Bind it to a compatible coding agent in AI Settings.", model.id))
+                        })
+                        .ok()
+                        .flatten();
+                    if let Some(message) = message {
+                        let _ = workbench.update(cx, |workbench, _cx| workbench.notify_error(message));
+                    }
                 }
                 _ => {}
             }
@@ -835,110 +1000,184 @@ impl Workbench {
         .detach();
     }
 
-    fn save_chat_config(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_chat_config(&mut self, cx: &mut Context<Self>) {
         if let Err(error) = self.chat.config.save() {
             self.notify_error(format!("Could not save AI settings: {error}"));
         }
         cx.notify();
     }
 
-    pub(super) fn chat_configure_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.chat.config.openai.clone();
-        let mut input = QuickInput::new(0, Kind::InputBox);
-        input.title = Some("Configure OpenAI-compatible Provider".into());
-        input.step = Some(1);
-        input.total_steps = Some(3);
-        input.prompt = Some("Base URL (for example https://api.openai.com/v1)".into());
-        input.placeholder = Some("https://api.openai.com/v1".into());
-        input.input_box.set_value(current.base_url.clone());
-        input.value_selection = None;
-        let first = self.ask_input(input, window, cx);
-        cx.spawn_in(window, async move |workbench, cx| {
-            let Ok(Ok(value)) = first.await else { return };
-            let Some(base_url) = value.as_str().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()) else { return };
-            let second = workbench.update_in(cx, |workbench, window, cx| {
-                workbench.chat.config.openai.base_url = base_url.clone();
-                let mut input = QuickInput::new(0, Kind::InputBox);
-                input.title = Some("Configure OpenAI-compatible Provider".into());
-                input.step = Some(2);
-                input.total_steps = Some(3);
-                input.prompt = Some("API key (leave empty for a local endpoint that needs none)".into());
-                input.password = true;
-                input.input_box.set_value(workbench.chat.config.openai.api_key.clone());
-                input.value_selection = None;
-                workbench.ask_input(input, window, cx)
-            });
-            let Ok(second) = second else { return };
-            let Ok(Ok(value)) = second.await else { return };
-            let api_key = value.as_str().map(|value| value.trim().to_string()).unwrap_or_default();
-            let third = workbench.update_in(cx, |workbench, window, cx| {
-                workbench.chat.config.openai.api_key = api_key.clone();
-                let mut input = QuickInput::new(0, Kind::InputBox);
-                input.title = Some("Configure OpenAI-compatible Provider".into());
-                input.step = Some(3);
-                input.total_steps = Some(3);
-                input.prompt = Some("Model name".into());
-                input.placeholder = Some("gpt-4o-mini".into());
-                input.input_box.set_value(workbench.chat.config.openai.model.clone());
-                input.value_selection = None;
-                workbench.ask_input(input, window, cx)
-            });
-            let Ok(third) = third else { return };
-            let Ok(Ok(value)) = third.await else { return };
-            let Some(model) = value.as_str().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()) else { return };
-            let _ = workbench.update(cx, |workbench, cx| {
-                let config = &mut workbench.chat.config;
-                config.provider = "openai".into();
-                config.openai.model = model.clone();
-                if !config.openai.models.iter().any(|known| known == &model) {
-                    config.openai.models.push(model);
-                }
-                workbench.save_chat_config(cx);
-            });
-        })
-        .detach();
+    fn chat_foreground(&self) -> gpui::Rgba {
+        self.foreground_or("sideBar.foreground")
     }
 
-    pub(super) fn chat_configure_acp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = if self.chat.config.acp.args.is_empty() { self.chat.config.acp.command.clone() } else { format!("{} {}", self.chat.config.acp.command, self.chat.config.acp.args.join(" ")) };
-        let mut input = QuickInput::new(0, Kind::InputBox);
-        input.title = Some("Configure ACP Agent".into());
-        input.prompt = Some("Agent command line (for example npx @zed-industries/claude-code-acp)".into());
-        input.placeholder = Some("agent command and arguments".into());
-        input.input_box.set_value(current);
-        input.value_selection = None;
-        let receiver = self.ask_input(input, window, cx);
+    fn chat_muted(&self) -> gpui::Rgba {
+        self.theme.color("descriptionForeground").unwrap_or_else(|| self.chat_foreground().opacity(0.7))
+    }
+
+    fn chat_icon_color(&self) -> gpui::Rgba {
+        self.theme.color("icon.foreground").unwrap_or_else(|| self.chat_foreground())
+    }
+
+    fn chat_border(&self) -> gpui::Rgba {
+        self.theme.color("chat.requestBorder").unwrap_or_else(|| self.chat_foreground().opacity(0.1))
+    }
+
+    /// chat.requestBubbleBackground: editorSelectionBackground at 40% (chatColors.ts).
+    fn chat_bubble_background(&self) -> gpui::Rgba {
+        self.theme.color("chat.requestBubbleBackground").unwrap_or_else(|| self.color("editor.selectionBackground").opacity(0.4))
+    }
+
+    /// The name beside a response: the provider model, the coding agent, or the extension chat participant.
+    fn chat_respondent_label(&self) -> String {
+        let provider = self.chat.config.provider.as_str();
+        if provider == "acp" {
+            let agent = self.chat.config.acp.agent.trim();
+            if !agent.is_empty() {
+                return crate::ai::agents::find(agent).map(|spec| spec.name).unwrap_or_else(|| agent.to_string());
+            }
+            let command = self.chat.config.acp.command.trim();
+            if command.is_empty() { "ACP agent".into() } else { format!("ACP · {command}") }
+        } else if let Some(id) = provider.strip_prefix(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
+            self.ai_bridge.agents.iter().find(|agent| agent.id == id).map(|agent| agent.label.clone()).unwrap_or_else(|| "Chat participant".into())
+        } else {
+            crate::ai::services::chat_model_label(&self.chat.config)
+        }
+    }
+
+    fn chat_placeholder(&self) -> String {
+        let provider = self.chat.config.provider.as_str();
+        if provider == "acp" || provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
+            format!("Chat with {}", self.chat_respondent_label())
+        } else {
+            self.chat.mode.description().to_string()
+        }
+    }
+
+    /// The contents of the files attached through Add Context, appended to the next prompt.
+    fn chat_attachments_context(&self) -> String {
+        if self.chat.attachments.is_empty() {
+            return String::new();
+        }
+        let root = workspace_root(self);
+        let mut context = String::from("\n\n[Attached files]");
+        for path in &self.chat.attachments {
+            let label = relative_display_path(path, root.as_deref());
+            match std::fs::read_to_string(path) {
+                Ok(text) => {
+                    let language = path.extension().and_then(|extension| extension.to_str()).unwrap_or("");
+                    let text: String = if text.len() > 60_000 { text.chars().take(60_000).collect() } else { text };
+                    context.push_str(&format!("\n\n`{label}`:\n```{language}\n{text}\n```"));
+                }
+                Err(_) => context.push_str(&format!("\n\n`{label}`: (unreadable)")),
+            }
+        }
+        context
+    }
+
+    fn chat_show_attach_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        let collect = |editors: &[crate::editor::OpenEditor], paths: &mut Vec<PathBuf>| {
+            for editor in editors {
+                let document = editor.document();
+                if document.scheme == "file" && !paths.contains(&document.path) {
+                    paths.push(document.path.clone());
+                }
+            }
+        };
+        collect(&self.editors.editors, &mut paths);
+        for group in &self.editors.other_groups {
+            collect(&group.editors, &mut paths);
+        }
+        if paths.is_empty() {
+            self.notify_error("Open a file in the editor first to attach it as context.".to_string());
+            return;
+        }
+        let root = workspace_root(self);
+        let attachments = self.chat.attachments.clone();
+        let mut input = QuickInput::new(0, Kind::QuickPick);
+        input.placeholder = Some("Add Context".into());
+        let items = paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let label = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+                let description = relative_display_path(path, root.as_deref());
+                let picked = attachments.contains(path);
+                Entry::Item(Item { handle: index as i64, label, description: Some(description), icon: Some("file".into()), picked, ..Item::default() })
+            })
+            .collect();
+        input.set_items(items);
+        let receiver = self.choose(input, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Ok(value)) = receiver.await else { return };
-            let Some(command_line) = value.as_str().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned) else { return };
-            let (command, args) = split_command_line(&command_line);
+            let Some(handle) = value.as_i64() else { return };
             let _ = workbench.update(cx, |workbench, cx| {
-                workbench.chat.config.acp.command = command;
-                workbench.chat.config.acp.args = args;
-                workbench.chat.config.acp_preset = Some(command_line);
-                workbench.chat.config.provider = "acp".into();
-                *workbench.chat.acp_client.lock().unwrap() = None;
-                workbench.save_chat_config(cx);
+                if let Some(path) = paths.get(handle as usize) {
+                    if let Some(position) = workbench.chat.attachments.iter().position(|attached| attached == path) {
+                        workbench.chat.attachments.remove(position);
+                    } else {
+                        workbench.chat.attachments.push(path.clone());
+                    }
+                }
+                cx.notify();
             });
         })
         .detach();
     }
 
-    // ---------- rendering ----------
+    /// The agent/mode picker of the chat input toolbar (ModePickerActionItem).
+    fn chat_show_mode_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.chat.mode;
+        let mut input = QuickInput::new(0, Kind::QuickPick);
+        input.placeholder = Some("Pick Agent".into());
+        let items = ChatMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(index, mode)| Entry::Item(Item { handle: index as i64, label: mode.label().into(), description: Some(mode.description().into()), icon: Some(mode.icon().into()), picked: *mode == current, ..Item::default() }))
+            .collect();
+        input.set_items(items);
+        if let Some(active) = ChatMode::ALL.iter().position(|mode| *mode == current) {
+            input.set_active_items(&[active as i64]);
+        }
+        let receiver = self.choose(input, window, cx);
+        cx.spawn_in(window, async move |workbench, cx| {
+            let Ok(Ok(value)) = receiver.await else { return };
+            let Some(handle) = value.as_i64() else { return };
+            if let Some(mode) = ChatMode::ALL.get(handle as usize).copied() {
+                let _ = workbench.update(cx, |workbench, cx| {
+                    workbench.chat.mode = mode;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
 
     pub(super) fn chat_side_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let foreground = self.foreground_or("sideBar.foreground");
+        let foreground = self.chat_foreground();
         let title = self.side_bar_title_text("Chat".into()).child(self.chat_title_actions(cx));
+        let empty = self.chat.active_session().is_none_or(|session| session.items.is_empty());
+        let body: AnyElement = if empty { self.chat_welcome(cx).into_any_element() } else { self.chat_messages(cx) };
         self.side_bar_frame()
             .text_color(foreground)
             .child(title)
-            .child(self.chat_session_bar(cx))
-            .child(self.chat_messages(cx))
-            .child(self.chat_composer(window, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .max_w(px(950.))
+                    .mx_auto()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .child(self.chat_composer(window, cx)),
+            )
     }
 
     fn chat_icon_button(&self, id: &'static str, icon: &'static str, cx: &mut Context<Self>, on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) -> Stateful<Div> {
-        let foreground = self.foreground_or("sideBar.foreground");
+        let color = self.chat_icon_color();
         let hover = self.color("toolbar.hoverBackground");
         div()
             .id(id)
@@ -950,7 +1189,7 @@ impl Workbench {
             .justify_center()
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .child(self.icon(icon, 22., 16., foreground))
+            .child(self.icon(icon, 22., 16., color))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| on_click(workbench, window, cx)))
     }
 
@@ -961,125 +1200,155 @@ impl Workbench {
             .gap(px(2.))
             .pr(px(4.))
             .child(self.chat_icon_button("chat-new-session", "add", cx, |workbench, window, cx| workbench.chat_new(window, cx)))
-            .child(self.chat_icon_button("chat-provider-settings", "settings-gear", cx, |workbench, window, cx| workbench.chat_configure_provider(window, cx)))
-    }
-
-    fn chat_session_bar(&self, cx: &mut Context<Self>) -> Div {
-        let title = self.chat.active_session().map(|session| session.title.clone()).unwrap_or_else(|| NEW_CHAT_TITLE.into());
-        let hover = self.color("toolbar.hoverBackground");
-        let foreground = self.foreground_or("sideBar.foreground");
-        let count = self.chat.sessions.len();
-        div()
-            .flex_none()
-            .px(px(8.))
-            .pb(px(4.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(
-                div()
-                    .id("chat-session-picker")
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(22.))
-                    .px(px(6.))
-                    .rounded(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(hover))
-                    .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_show_session_picker(window, cx)))
-                    .child(self.icon("history", 16., 13., foreground))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.5)).child(title))
-                    .child(self.icon("chevron-down", 16., 12., foreground)),
-            )
-            .child(div().flex_none().text_size(px(10.5)).opacity(0.6).child(format!("{count} sessions")))
+            .child(self.chat_icon_button("chat-session-history", "history", cx, |workbench, window, cx| workbench.chat_show_session_picker(window, cx)))
+            .child(self.chat_icon_button("chat-provider-settings", "settings-gear", cx, |workbench, window, cx| workbench.open_ai_settings(window, cx)))
+            .child(self.chat_icon_button("chat-close-panel", "close", cx, |workbench, _window, cx| workbench.set_part_hidden(crate::workbench::layout::Part::AuxiliaryBar, true, cx)))
     }
 
     fn chat_messages(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(session) = self.chat.active_session() else { return div().flex_1().min_h_0().into_any_element(); };
-        let session_id = session.id;
-        let mut column = div().flex().flex_col().gap(px(10.)).p(px(10.)).w_full();
-        if session.items.is_empty() {
-            column = column.child(self.chat_welcome(cx));
-        } else {
-            for (index, item) in session.items.iter().enumerate() {
-                column = column.child(self.chat_item_view(session_id, index, item, cx));
-            }
+        let mut column = div().flex().flex_col().w_full().pb(px(8.));
+        for (index, item) in session.items.iter().enumerate() {
+            column = column.child(self.chat_item_view(session, index, item, cx));
         }
         div().id("chat-messages").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.chat.scroll).child(column).into_any_element()
     }
 
-    fn chat_welcome(&self, cx: &mut Context<Self>) -> Div {
-        let foreground = self.foreground_or("sideBar.foreground");
-        let muted = foreground.opacity(0.7);
-        let icon_color = self.color("textLink.foreground");
-        let suggestions = ["Explain the open file", "Find and fix a bug in this workspace", "Add tests for the active file"];
-        let mut buttons = div().flex().flex_col().gap(px(6.)).w_full();
-        for suggestion in suggestions {
-            let label: gpui::SharedString = suggestion.into();
-            buttons = buttons.child(
-                div()
-                    .id(gpui::SharedString::from(format!("chat-suggestion-{suggestion}")))
-                    .w_full()
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(self.color("editorWidget.border"))
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .hover(|style| style.bg(self.color("list.hoverBackground")))
-                    .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
-                        workbench.chat.composer.set_value(label.to_string());
-                        workbench.chat_open(window, cx);
-                        workbench.chat_submit(window, cx);
-                    }))
-                    .child(suggestion.to_string()),
-            );
-        }
+    /// The empty-chat welcome of ChatViewWelcomePart: a 40px chat-sparkle, the mode title and the disclaimer.
+    fn chat_welcome(&self, _cx: &mut Context<Self>) -> Div {
+        let foreground = self.chat_foreground();
+        let muted = self.chat_muted();
+        let provider = self.chat.config.provider.as_str();
+        let title = if provider == "acp" || provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
+            self.chat_respondent_label()
+        } else {
+            self.chat.mode.welcome_title().to_string()
+        };
         div()
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(10.))
-            .pt(px(18.))
-            .px(px(4.))
-            .child(self.icon("comment-discussion", 36., 28., icon_color))
-            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Ask RSCode"))
-            .child(div().text_size(px(11.5)).line_height(px(17.)).text_color(muted).text_center().child("Chat with an OpenAI-compatible model, an MCP tool server or an ACP coding agent. Proposed edits open in the native diff editor."))
-            .child(buttons)
-    }
-
-    fn chat_label(&self, text: &str) -> Div {
-        div().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).opacity(0.65).child(text.to_string())
-    }
-
-    fn chat_item_view(&self, session_id: u64, index: usize, item: &ChatItem, cx: &mut Context<Self>) -> AnyElement {
-        match item {
-            ChatItem::User { text } => {
-                let background = self.color("input.background");
-                let foreground = self.foreground_or("foreground");
+            .justify_center()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .px(px(16.))
+            .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
+                    .items_center()
+                    .p(px(12.))
+                    .child(div().mb(px(24.)).child(self.icon("chat-sparkle", 40., 40., muted)))
+                    .child(div().pt(px(5.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).text_center().child(title))
+                    .child(div().w_full().max_w(px(280.)).mx_auto().mt(px(8.)).px(px(20.)).text_size(px(12.)).line_height(px(16.)).text_color(muted).text_center().child("AI responses may be inaccurate")),
+            )
+    }
+
+    fn chat_item_view(&self, session: &ChatSession, index: usize, item: &ChatItem, cx: &mut Context<Self>) -> AnyElement {
+        let session_id = session.id;
+        match item {
+            ChatItem::User { text } => {
+                let foreground = self.chat_foreground();
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
                     .w_full()
-                    .child(div().self_end().child(self.chat_label("You")))
-                    .child(div().w_full().rounded(px(8.)).bg(background).px(px(10.)).py(px(6.)).text_size(px(13.)).line_height(px(19.)).text_color(foreground).whitespace_normal().child(text.clone()))
+                    .px(px(16.))
+                    .pt(px(8.))
+                    .pb(px(2.))
+                    .child(
+                        div()
+                            .max_w(relative(0.9))
+                            .rounded(px(6.))
+                            .bg(self.chat_bubble_background())
+                            .px(px(12.))
+                            .py(px(8.))
+                            .text_size(px(13.))
+                            .line_height(px(19.5))
+                            .text_color(foreground)
+                            .whitespace_normal()
+                            .child(text.clone()),
+                    )
                     .into_any_element()
             }
             ChatItem::Assistant { text, thinking, live } => {
-                let foreground = self.foreground_or("foreground");
-                let muted = foreground.opacity(0.7);
-                let mut column = div().flex().flex_col().gap(px(5.)).w_full().child(self.chat_label("RSCode"));
+                let foreground = self.chat_foreground();
+                let muted = self.chat_muted();
+                let items = &session.items;
+                let continuation = response_has_prior_items(items, index);
+                let ends = response_ends_at(items, index);
+                let later_response = items[index + 1..].iter().any(|later| matches!(later, ChatItem::Assistant { .. }));
+                let group: SharedString = format!("chat-response-{session_id}-{index}").into();
+                let mut column = div()
+                    .id(("chat-response", session_id as usize * 1000 + index))
+                    .group(group.clone())
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .px(px(16.))
+                    .pt(px(if continuation { 0. } else { 10. }))
+                    .pb(px(4.));
+                if !continuation {
+                    let provider = self.chat.config.provider.as_str();
+                    let avatar_icon = if provider == "acp" || provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) { "robot" } else { "chat-sparkle" };
+                    let avatar_bg = self.theme.color("chat.avatarBackground").unwrap_or_else(|| self.color("editorWidget.background"));
+                    let avatar_fg = self.theme.color("chat.avatarForeground").unwrap_or(foreground);
+                    column = column.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .mb(px(8.))
+                            .child(
+                                div()
+                                    .size(px(24.))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(self.chat_border())
+                                    .bg(avatar_bg)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(self.icon(avatar_icon, 24., 15., avatar_fg)),
+                            )
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(self.chat_respondent_label())),
+                    );
+                }
                 if !thinking.trim().is_empty() {
-                    let mut thought = div().flex().flex_col().gap(px(2.)).pl(px(8.)).border_l_2().border_color(self.color("editorWidget.border"));
-                    for line in thinking.lines().take(40) {
-                        thought = thought.child(div().text_size(px(11.)).line_height(px(16.)).text_color(muted).italic().child(line.to_string()));
+                    let key = format!("thinking:{session_id}:{index}");
+                    let expanded = self.chat.expanded.contains(&key);
+                    let hover = self.color("toolbar.hoverBackground");
+                    let mut thought_box = div().flex().flex_col().w_full().mb(px(8.)).child(
+                        div()
+                            .id(SharedString::from(key.clone()))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .h(px(20.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(hover))
+                            .on_click(cx.listener(move |workbench, _: &ClickEvent, _window, cx| {
+                                let key = key.clone();
+                                if !workbench.chat.expanded.remove(&key) {
+                                    workbench.chat.expanded.insert(key);
+                                }
+                                cx.notify();
+                            }))
+                            .child(self.icon(if expanded { "chevron-down" } else { "chevron-right" }, 16., 12., muted))
+                            .child(div().text_size(px(12.)).text_color(muted).child("Thinking")),
+                    );
+                    if expanded {
+                        let mut thought = div().flex().flex_col().gap(px(2.)).mt(px(2.)).ml(px(6.)).pl(px(10.)).border_l_1().border_color(self.chat_border());
+                        for line in thinking.lines().take(80) {
+                            thought = thought.child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(line.to_string()));
+                        }
+                        thought_box = thought_box.child(thought);
                     }
-                    column = column.child(div().flex().flex_col().gap(px(2.)).child(self.chat_label("Thinking")).child(thought));
+                    column = column.child(thought_box);
                 }
                 if !text.trim().is_empty() {
                     let trusted = Value::Bool(false);
@@ -1087,7 +1356,7 @@ impl Workbench {
                     let blocks: Vec<Block> = parse(&markdown);
                     let style = MarkdownStyle {
                         font_size: 13.,
-                        line_height: 20.,
+                        line_height: 19.5,
                         foreground,
                         link_foreground: self.color("textLink.foreground"),
                         action_handler: None,
@@ -1099,200 +1368,289 @@ impl Workbench {
                     column = column.child(self.markdown_blocks(&format!("chat-msg-{session_id}-{index}"), &blocks, style, "", cx));
                 }
                 if *live {
-                    column = column.child(div().text_size(px(11.)).text_color(muted).child(if text.is_empty() && thinking.is_empty() { "Waiting for response…" } else { "…" }));
+                    let spinner = div().size(px(16.)).flex_none().flex().items_center().justify_center().child(self.badge_icon("loading~spin", 12., muted));
+                    column = column.child(div().flex().items_center().gap(px(6.)).mt(px(2.)).text_size(px(12.)).text_color(muted).child(spinner).child("Working..."));
+                } else if ends && !text.trim().is_empty() {
+                    let key = format!("{session_id}:{index}");
+                    let feedback = self.chat.feedback.get(&key).copied().unwrap_or(0);
+                    let icon_color = self.chat_icon_color();
+                    let copy_text = text.clone();
+                    let copy = self
+                        .chat_footer_button(("chat-copy", session_id as usize * 1000 + index), "copy", false, icon_color, cx, move |_workbench, _window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                        });
+                    let up = self.chat_feedback_button(("chat-thumbs-up", session_id as usize * 1000 + index), "thumbsup", feedback == 1, key.clone(), 1, cx);
+                    let down = self.chat_feedback_button(("chat-thumbs-down", session_id as usize * 1000 + index), "thumbsdown", feedback == -1, key, -1, cx);
+                    let mut footer = div().flex().items_center().gap(px(4.)).mt(px(2.)).child(copy).child(up).child(down);
+                    if later_response {
+                        footer = footer.invisible().group_hover(group.clone(), |footer| footer.visible());
+                    }
+                    column = column.child(footer);
                 }
                 column.into_any_element()
             }
             ChatItem::Tool { id, name, arguments, output, error } => {
-                let _ = id;
-                let background = self.color("editorWidget.background");
-                let border = self.color("editorWidget.border");
-                let foreground = self.foreground_or("foreground");
-                let muted = foreground.opacity(0.72);
-                let status = if error.is_some() { "failed" } else if output.is_none() { "running" } else { "done" };
-                let mut card = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
+                let row_key = format!("tool:{session_id}:{id}");
+                let expanded = self.chat.expanded.contains(&row_key);
+                let failed = error.is_some();
+                let running = output.is_none() && !failed;
+                let muted = self.chat_muted();
+                let error_color = self.color("errorForeground");
+                let icon_color = if failed { error_color } else { muted };
+                let status: AnyElement = if running {
+                    self.badge_icon("loading~spin", 12., icon_color)
+                } else {
+                    self.icon(if failed { "error" } else { "check" }, 16., 12., icon_color).into_any_element()
+                };
+                let (title, detail) = tool_display(name, arguments);
+                let hover = self.color("toolbar.hoverBackground");
+                let toggle_key = row_key.clone();
+                let mut column = div()
+                    .relative()
                     .w_full()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(border)
-                    .bg(background)
-                    .p(px(8.))
+                    .px(px(16.))
+                    .py(px(3.))
+                    .child(div().absolute().left(px(16.)).top(px(6.)).child(status))
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(6.))
+                            .flex_col()
+                            .w_full()
+                            .pl(px(24.))
                             .child(
                                 div()
+                                    .id(SharedString::from(row_key))
                                     .flex()
                                     .items_center()
-                                    .gap(px(5.))
-                                    .min_w_0()
-                                    .child(self.icon(tool_icon(name), 14., 13., muted))
-                                    .child(div().flex_none().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(name.clone()))
-                                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.)).text_color(muted).child(tool_summary(arguments))),
-                            )
-                            .child(div().flex_none().text_size(px(10.5)).text_color(if error.is_some() { self.color("errorForeground") } else { muted }).child(status)),
+                                    .gap(px(4.))
+                                    .min_h(px(22.))
+                                    .rounded(px(4.))
+                                    .cursor_pointer()
+                                    .hover(move |style| style.bg(hover))
+                                    .on_click(cx.listener(move |workbench, _: &ClickEvent, _window, cx| {
+                                        let key = toggle_key.clone();
+                                        if !workbench.chat.expanded.remove(&key) {
+                                            workbench.chat.expanded.insert(key);
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(div().flex_none().text_size(px(13.)).text_color(if failed { error_color } else { muted }).child(title))
+                                    .when(!detail.is_empty(), |row| row.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(muted).child(detail)))
+                                    .child(self.icon(if expanded { "chevron-down" } else { "chevron-right" }, 16., 12., muted).flex_none()),
+                            ),
                     );
-                if let Some(error) = error {
-                    card = card.child(div().text_size(px(11.5)).text_color(self.color("errorForeground")).whitespace_normal().child(error.clone()));
-                } else if let Some(output) = output {
-                    card = card.child(self.chat_mono_block(output, muted));
+                if expanded {
+                    let body_text = match (error, output) {
+                        (Some(error), _) => Some(error.clone()),
+                        (None, Some(output)) if !output.trim().is_empty() => Some(output.clone()),
+                        _ => None,
+                    };
+                    if let Some(output) = body_text {
+                        let is_error = error.is_some();
+                        column = column.child(
+                            div().w_full().pl(px(24.)).mt(px(4.)).mb(px(6.)).child(
+                                div()
+                                    .w_full()
+                                    .overflow_hidden()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(self.chat_border())
+                                    .bg(self.color("editor.background"))
+                                    .child(
+                                        div()
+                                            .px(px(12.))
+                                            .py(px(8.))
+                                            .bg(self.color("editorWidget.background"))
+                                            .border_b_1()
+                                            .border_color(self.chat_border())
+                                            .text_size(px(13.))
+                                            .text_color(if is_error { error_color } else { self.chat_foreground() })
+                                            .child(if is_error { "Error" } else { "Output" }),
+                                    )
+                                    .child(self.chat_code_block(&output, self.chat_foreground())),
+                            ),
+                        );
+                    }
                 }
-                card.into_any_element()
+                column.into_any_element()
             }
             ChatItem::Edit { id, path, original, proposed, state, error } => {
                 let edit_id = *id;
-                let background = self.color("editorWidget.background");
-                let border = self.theme.color("editorWidget.border").unwrap_or_else(|| self.color("foreground")).opacity(0.35);
-                let foreground = self.foreground_or("foreground");
-                let muted = foreground.opacity(0.72);
+                let foreground = self.chat_foreground();
+                let muted = self.chat_muted();
+                let border = self.chat_border();
+                let error_color = self.color("errorForeground");
                 let relative = relative_display_path(path, workspace_root(self).as_deref());
                 let file_name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| relative.clone());
-                let old_lines = original.lines().count().max(1) as i64;
-                let new_lines = proposed.lines().count().max(1) as i64;
-                let diff = new_lines - old_lines;
-                let summary = match diff {
-                    0 => format!("{old_lines} lines"),
-                    delta if delta > 0 => format!("+{delta} lines"),
-                    delta => format!("{delta} lines"),
-                };
+                let (added, removed) = line_change_counts(original, proposed);
                 let state_color = match state {
-                    EditState::Pending => self.color("textLink.foreground"),
+                    EditState::Pending | EditState::Rejected => muted,
                     EditState::Accepted => self.theme.color("testing.iconPassed").unwrap_or_else(|| self.color("textLink.foreground")),
-                    EditState::Rejected | EditState::Failed => self.color("errorForeground"),
+                    EditState::Failed => error_color,
                 };
-                let file_path = path.clone();
-                let view_button = {
-                    let file_path_clone = file_path.clone();
-                    div()
-                        .id(("chat-edit-view", edit_id as usize))
-                        .h(px(22.))
-                        .px(px(8.))
-                        .rounded(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .flex_none()
-                        .cursor_pointer()
-                        .bg(self.color("button.secondaryBackground"))
-                        .text_color(self.theme.color("button.secondaryForeground").unwrap_or(foreground))
-                        .text_size(px(11.5))
-                        .hover({
-                            let hover = self.color("button.secondaryHoverBackground");
-                            move |style| style.bg(hover)
-                        })
-                        .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
-                            let _ = file_path_clone;
-                            workbench.chat_view_edit_by_id(edit_id, window, cx);
-                        }))
-                        .child(self.icon("diff", 14., 13., self.theme.color("button.secondaryForeground").unwrap_or(foreground)))
-                        .child("View Diff")
-                };
-                let mut actions = div().flex().items_center().gap(px(5.)).flex_wrap();
-                actions = actions.child(view_button);
-                if *state == EditState::Pending {
-                    let label: gpui::SharedString = "Accept".into();
-                    actions = actions.child(self.chat_text_button(("chat-edit-accept", edit_id as usize), label, true, cx, move |workbench, window, cx| workbench.chat_accept_edit(session_id, edit_id, window, cx)));
-                    let label: gpui::SharedString = "Reject".into();
-                    actions = actions.child(self.chat_text_button(("chat-edit-reject", edit_id as usize), label, false, cx, move |workbench, _, cx| workbench.chat_reject_edit(session_id, edit_id, cx)));
-                }
-                let mut card = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
+                let added_color = self.theme.color("chat.linesAddedForeground").unwrap_or_else(|| self.theme.color("testing.iconPassed").unwrap_or_else(|| self.color("textLink.foreground")));
+                let removed_color = self.theme.color("chat.linesRemovedForeground").unwrap_or_else(|| error_color);
+                let hover = self.color("toolbar.hoverBackground");
+                let summary = div()
+                    .id(("chat-edit-view", edit_id as usize))
                     .w_full()
+                    .overflow_hidden()
                     .rounded(px(6.))
                     .border_1()
                     .border_color(border)
-                    .bg(background)
-                    .p(px(8.))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.chat_view_edit_by_id(edit_id, window, cx)))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .gap(px(6.))
+                            .gap(px(8.))
+                            .px(px(10.))
+                            .py(px(8.))
+                            .child(self.icon("file", 16., 16., foreground))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(px(1.))
+                                    .child(div().text_size(px(13.)).text_color(foreground).overflow_hidden().whitespace_nowrap().text_ellipsis().child(file_name))
+                                    .child(div().text_size(px(11.)).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis().child(relative.clone())),
+                            )
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(5.))
-                                    .min_w_0()
-                                    .child(self.icon("file", 14., 13., muted))
-                                    .child(div().flex_none().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(file_name))
-                                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.)).text_color(muted).child(relative)),
-                            )
-                            .child(div().flex_none().text_size(px(10.5)).text_color(state_color).child(state.label())),
-                    )
-                    .child(div().text_size(px(11.)).text_color(muted).child(format!("Proposed edit · {summary}")));
+                                    .gap(px(6.))
+                                    .flex_none()
+                                    .text_size(px(12.))
+                                    .child(div().text_color(added_color).child(format!("+{added}")))
+                                    .child(div().text_color(removed_color).child(format!("-{removed}"))),
+                            ),
+                    );
+                let mut card = div().flex().flex_col().gap(px(8.)).w_full().child(summary);
+                if *state == EditState::Pending {
+                    let accept = self.chat_button(("chat-edit-accept", edit_id as usize), "Accept".into(), None, true, cx, move |workbench, window, cx| workbench.chat_accept_edit(session_id, edit_id, window, cx));
+                    let reject = self.chat_button(("chat-edit-reject", edit_id as usize), "Reject".into(), None, false, cx, move |workbench, _window, cx| workbench.chat_reject_edit(session_id, edit_id, cx));
+                    let view = self.chat_button(("chat-edit-diff", edit_id as usize), "View Diff".into(), Some("diff"), false, cx, move |workbench, window, cx| workbench.chat_view_edit_by_id(edit_id, window, cx));
+                    card = card.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .flex_wrap()
+                            .child(div().flex().items_center().gap(px(8.)).child(accept).child(reject))
+                            .child(view),
+                    );
+                }
                 if let Some(error) = error {
-                    card = card.child(div().text_size(px(11.5)).text_color(self.color("errorForeground")).whitespace_normal().child(error.clone()));
+                    card = card.child(div().text_size(px(12.)).line_height(px(18.)).text_color(error_color).whitespace_normal().child(error.clone()));
                 }
-                if *state == EditState::Pending || *state == EditState::Accepted {
-                    card = card.child(actions);
-                }
-                card.into_any_element()
+                let gutter_icon = if *state == EditState::Failed { "error" } else { "edit" };
+                let gutter_color = if *state == EditState::Failed { error_color } else { muted };
+                div()
+                    .relative()
+                    .w_full()
+                    .px(px(16.))
+                    .py(px(6.))
+                    .child(div().absolute().left(px(16.)).top(px(11.)).child(self.icon(gutter_icon, 16., 12., gutter_color)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .pl(px(24.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .mb(px(4.))
+                                    .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Edit {relative}")))
+                                    .when(*state != EditState::Pending, |row| row.child(div().flex_none().text_size(px(12.)).text_color(state_color).child(state.label()))),
+                            )
+                            .child(card),
+                    )
+                    .into_any_element()
             }
             ChatItem::Error(message) => {
-                let color = self.color("errorForeground");
+                let error_color = self.color("errorForeground");
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(6.))
+                    .gap(px(8.))
                     .w_full()
-                    .rounded(px(6.))
-                    .p(px(8.))
-                    .border_1()
-                    .border_color(color)
-                    .child(self.icon("error", 16., 14., color))
-                    .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(color).whitespace_normal().child(message.clone()))
+                    .px(px(16.))
+                    .py(px(6.))
+                    .child(self.icon("error", 16., 14., error_color))
+                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.5)).text_color(error_color).whitespace_normal().child(message.clone()))
                     .into_any_element()
             }
             ChatItem::Permission { request_id, title, options, resolved } => {
-                let background = self.color("editorWidget.background");
-                let border = self.color("focusBorder");
-                let foreground = self.foreground_or("foreground");
-                let muted = foreground.opacity(0.72);
-                let mut card = div().flex().flex_col().gap(px(6.)).w_full().rounded(px(6.)).border_1().border_color(border).bg(background).p(px(8.));
-                card = card.child(self.chat_label("Permission requested")).child(div().text_size(px(12.5)).text_color(foreground).whitespace_normal().child(title.clone()));
-                match resolved {
-                    Some(resolved) => {
-                        card = card.child(div().text_size(px(11.5)).text_color(muted).child(format!("Answered: {resolved}")));
-                    }
-                    None => {
-                        let mut buttons = div().flex().items_center().gap(px(5.)).flex_wrap();
-                        for (option_index, option) in options.iter().enumerate() {
-                            let primary = option.kind.starts_with("allow");
-                            let option_id = option.id.clone();
-                            let label: gpui::SharedString = option.name.clone().into();
-                            let request = request_id.clone();
-                            let option_label = option.name.clone();
-                            buttons = buttons.child(self.chat_text_button(("chat-permission", index * 31 + option_index), label, primary, cx, move |workbench, _, cx| {
-                                workbench.chat_answer_permission(session_id, &request, Some(&option_id), &option_label, cx);
-                            }));
-                        }
+                let foreground = self.chat_foreground();
+                let muted = self.chat_muted();
+                let border = self.chat_border();
+                let mut column = div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .px(px(16.))
+                    .py(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .mb(px(4.))
+                            .text_size(px(13.))
+                            .text_color(muted)
+                            .child(self.icon("shield", 16., 12., muted))
+                            .child("Permission requested"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .w_full()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(border)
+                            .px(px(10.))
+                            .py(px(8.))
+                            .child(div().text_size(px(13.)).text_color(foreground).whitespace_normal().child(title.clone()))
+                            .when_some(resolved.clone(), |card, resolved| card.child(div().text_size(px(12.)).text_color(muted).child(format!("Answered: {resolved}")))),
+                    );
+                if resolved.is_none() {
+                    let mut row = div().flex().items_center().gap(px(8.)).flex_wrap();
+                    for (option_index, option) in options.iter().enumerate() {
+                        let primary = option.kind.starts_with("allow");
+                        let option_id = option.id.clone();
+                        let option_label = option.name.clone();
                         let request = request_id.clone();
-                        let label: gpui::SharedString = "Cancel".into();
-                        buttons = buttons.child(self.chat_text_button(("chat-permission-cancel", index), label, false, cx, move |workbench, _, cx| {
-                            workbench.chat_answer_permission(session_id, &request, None, "Cancelled", cx);
-                        }));
-                        card = card.child(buttons);
+                        let button = self.chat_button(("chat-permission", index * 31 + option_index), option.name.clone().into(), None, primary, cx, move |workbench, _window, cx| {
+                            workbench.chat_answer_permission(session_id, &request, Some(&option_id), &option_label, cx);
+                        });
+                        row = row.child(button);
                     }
+                    let request = request_id.clone();
+                    let cancel = self.chat_button(("chat-permission-cancel", index), "Cancel".into(), None, false, cx, move |workbench, _window, cx| {
+                        workbench.chat_answer_permission(session_id, &request, None, "Cancelled", cx);
+                    });
+                    column = column.child(div().flex().items_center().gap(px(8.)).flex_wrap().child(row).child(cancel));
                 }
-                card.into_any_element()
+                column.into_any_element()
             }
         }
     }
 
-    fn chat_mono_block(&self, output: &str, color: gpui::Rgba) -> Div {
+    fn chat_code_block(&self, output: &str, color: gpui::Rgba) -> Div {
         let lines: Vec<&str> = output.lines().collect();
         let shown = lines.len().min(MAX_TOOL_OUTPUT_LINES);
-        let mut block = div().flex().flex_col().gap(px(1.)).w_full().rounded(px(4.)).px(px(6.)).py(px(4.)).bg(self.color("textCodeBlock.background")).font_family("Menlo").text_size(px(11.)).line_height(px(15.)).text_color(color);
+        let mut block = div().flex().flex_col().gap(px(1.)).w_full().px(px(12.)).py(px(10.)).font_family("Menlo").text_size(px(12.)).line_height(px(18.)).text_color(color);
         for line in &lines[..shown] {
             block = block.child(div().w_full().whitespace_normal().child(line.to_string()));
         }
@@ -1302,157 +1660,327 @@ impl Workbench {
         block
     }
 
-    fn chat_text_button(&self, id: impl Into<gpui::ElementId>, label: gpui::SharedString, primary: bool, cx: &mut Context<Self>, on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) -> Stateful<Div> {
-        let (background, foreground, hover) = if primary {
-            (self.color("button.background"), self.theme.color("button.foreground").unwrap_or_else(|| self.foreground_or("foreground")), self.color("button.hoverBackground"))
+    /// A `.monaco-text-button`: 4px 8px padding, 4px radius, 12px text (button.css).
+    fn chat_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: SharedString,
+        icon: Option<&'static str>,
+        primary: bool,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Stateful<Div> {
+        let foreground = if primary {
+            self.theme.color("button.foreground").unwrap_or_else(|| self.chat_foreground())
         } else {
-            (self.color("button.secondaryBackground"), self.theme.color("button.secondaryForeground").unwrap_or_else(|| self.foreground_or("foreground")), self.color("button.secondaryHoverBackground"))
+            self.theme.color("button.secondaryForeground").unwrap_or_else(|| self.chat_foreground())
         };
+        let (background, hover) = if primary {
+            (self.color("button.background"), self.color("button.hoverBackground"))
+        } else {
+            (self.color("button.secondaryBackground"), self.color("button.secondaryHoverBackground"))
+        };
+        let mut button = div()
+            .id(id)
+            .h(px(26.))
+            .px(px(9.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(transparent_black())
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .flex_none()
+            .cursor_pointer()
+            .bg(background)
+            .text_color(foreground)
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .hover(move |style| style.bg(hover));
+        if let Some(icon) = icon {
+            button = button.child(self.icon(icon, 14., 13., foreground));
+        }
+        button.child(label).on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| on_click(workbench, window, cx)))
+    }
+
+    fn chat_footer_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        icon: &'static str,
+        active: bool,
+        color: gpui::Rgba,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Stateful<Div> {
+        let hover = self.color("toolbar.hoverBackground");
+        let tint = if active { self.color("textLink.foreground") } else { color };
         div()
             .id(id)
-            .h(px(22.))
-            .px(px(9.))
+            .size(px(22.))
             .rounded(px(4.))
             .flex()
             .items_center()
-            .flex_none()
-            .bg(background)
-            .text_color(foreground)
-            .text_size(px(11.5))
+            .justify_center()
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .child(label)
+            .child(self.icon(icon, 22., 14., tint))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| on_click(workbench, window, cx)))
     }
 
+    fn chat_feedback_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        icon: &'static str,
+        active: bool,
+        key: String,
+        value: i8,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let color = self.chat_icon_color();
+        self.chat_footer_button(id, icon, active, color, cx, move |workbench, _window, cx| {
+            let key = key.clone();
+            if workbench.chat.feedback.get(&key).copied() == Some(value) {
+                workbench.chat.feedback.remove(&key);
+            } else {
+                workbench.chat.feedback.insert(key, value);
+            }
+            cx.notify();
+        })
+    }
+
     fn chat_composer(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let foreground = self.foreground_or("foreground");
-        let muted = foreground.opacity(0.7);
+        let foreground = self.chat_foreground();
+        let icon_color = self.chat_icon_color();
+        let muted = self.chat_muted();
         let focused = self.input_focus(InputId::Chat).is_focused(window);
-        let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or_else(|| self.color("editorWidget.border")) };
+        let border = if focused { self.color("focusBorder") } else { self.color("input.border") };
         let lines = self.chat.composer.value.lines().count().max(1);
         let input_height = 26. + (lines.saturating_sub(1).min(5)) as f32 * 19.;
         let streaming = self.chat.is_streaming();
         let empty = self.chat.composer.value.trim().is_empty();
-        let active_file = self.editors.active().filter(|editor| editor.document().scheme == "file").map(|editor| {
-            let document = editor.document();
-            let name = document.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
-            (name, document.path.clone())
-        });
-        let mut context_row = div().flex().items_center().gap(px(5.)).flex_wrap();
-        if let Some((name, _)) = &active_file {
-            context_row = context_row.child(
+        let hover = self.color("toolbar.hoverBackground");
+
+        let mut attachments = div().flex().flex_wrap().gap(px(4.)).mt(px(6.));
+        for (attach_index, path) in self.chat.attachments.iter().enumerate() {
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+            let path_for_remove = path.clone();
+            attachments = attachments.child(
                 div()
-                    .flex_none()
-                    .h(px(20.))
-                    .px(px(6.))
-                    .rounded(px(10.))
+                    .h(px(18.))
+                    .max_w_full()
+                    .overflow_hidden()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(self.chat_border())
+                    .pl(px(4.))
+                    .pr(px(1.))
                     .flex()
                     .items_center()
-                    .gap(px(4.))
-                    .bg(self.color("badge.background"))
-                    .text_color(self.color("badge.foreground"))
-                    .text_size(px(10.5))
-                    .child(self.icon("file", 12., 11., self.color("badge.foreground")))
-                    .child(name.clone()),
+                    .gap(px(3.))
+                    .child(self.icon("file", 12., 11., muted))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.)).line_height(px(16.)).text_color(foreground).child(name))
+                    .child(
+                        div()
+                            .id(("chat-attachment-remove", attach_index))
+                            .flex_none()
+                            .size(px(16.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(hover))
+                            .on_click(cx.listener(move |workbench, _: &ClickEvent, _window, cx| {
+                                let path = path_for_remove.clone();
+                                workbench.chat.attachments.retain(|attached| *attached != path);
+                                cx.notify();
+                            }))
+                            .child(self.icon("close", 16., 10., muted)),
+                    ),
             );
         }
-        let provider = match self.chat.config.provider.strip_prefix(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX) {
-            Some(agent_id) => self.ai_bridge.agent(agent_id).map(|agent| agent.label.clone()).unwrap_or_else(|| format!("@{agent_id}")),
-            None => self.chat.provider_label(),
-        };
-        let provider_button = div()
-            .id("chat-model-chip")
+
+        let attach_button = div()
+            .id("chat-attach-context")
             .flex_none()
-            .max_w(px(190.))
-            .h(px(22.))
-            .px(px(7.))
-            .rounded(px(11.))
+            .size(px(22.))
+            .rounded(px(4.))
             .flex()
             .items_center()
-            .gap(px(4.))
+            .justify_center()
             .cursor_pointer()
-            .bg(self.color("badge.background"))
-            .text_color(self.color("badge.foreground"))
-            .text_size(px(10.5))
-            .hover(|style| style.opacity(0.85))
-            .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_show_model_picker(window, cx)))
-            .child(self.icon(if self.chat.config.provider == "acp" { "robot" } else { "sparkle" }, 14., 12., self.color("badge.foreground")))
-            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(provider))
-            .child(self.icon("chevron-down", 14., 11., self.color("badge.foreground")));
+            .hover(move |style| style.bg(hover))
+            .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_show_attach_picker(window, cx)))
+            .child(self.icon("add", 22., 14., icon_color));
+        let mut left_toolbar = div().flex().items_center().gap(px(4.)).flex_1().min_w_0().overflow_hidden().child(attach_button);
 
-        let send_button = if streaming {
+        let show_mode = self.chat.config.provider == "openai";
+        if show_mode {
+            let mode = self.chat.mode;
+            left_toolbar = left_toolbar.child(
+                div()
+                    .id("chat-mode-chip")
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(6.))
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_show_mode_picker(window, cx)))
+                    .when(mode == ChatMode::Ask, |chip| chip.child(self.icon("question", 16., 12., icon_color)).child(div().w(px(4.))))
+                    .child(div().text_size(px(13.)).text_color(icon_color).child(mode.label()))
+                    .child(self.icon("chevron-down", 16., 12., icon_color).ml(px(4.)).opacity(0.75)),
+            );
+        }
+
+        let provider = self.chat_respondent_label();
+        let provider_is_agent = self.chat.config.provider == "acp" || self.chat.config.provider.starts_with(crate::ai::bridge::BUILTIN_AGENT_PROVIDER_PREFIX);
+        let mut model_chip = div()
+            .id("chat-model-chip")
+            .flex_none()
+            .max_w(px(220.))
+            .min_w_0()
+            .h(px(22.))
+            .px(px(6.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_show_model_picker(window, cx)));
+        if provider_is_agent {
+            model_chip = model_chip.child(self.icon("robot", 16., 12., icon_color)).child(div().w(px(4.)));
+        }
+        model_chip = model_chip
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).text_color(icon_color).child(provider))
+            .child(self.icon("chevron-down", 16., 12., icon_color).ml(px(4.)).opacity(0.75));
+        left_toolbar = left_toolbar.child(model_chip);
+
+        let execute = if streaming {
+            let foreground = self.chat_foreground();
             div()
                 .id("chat-stop")
-                .size(px(24.))
-                .rounded(px(4.))
+                .flex_none()
+                .size(px(22.))
+                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(|style| style.bg(self.color("toolbar.hoverBackground")))
+                .hover(move |style| style.bg(hover))
                 .on_click(cx.listener(|workbench, _: &ClickEvent, _window, cx| workbench.chat_stop(cx)))
-                .child(self.icon("stop-circle", 22., 17., self.color("errorForeground")))
-        } else {
-            let color = if empty { muted } else { self.theme.color("button.foreground").unwrap_or(foreground) };
+                .child(self.icon("stop-circle", 22., 16., foreground))
+        } else if empty {
             div()
                 .id("chat-send")
-                .size(px(24.))
-                .rounded(px(4.))
+                .flex_none()
+                .size(px(22.))
+                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(!empty, |button| button.cursor_pointer().bg(self.color("button.background")).hover(|style| style.bg(self.color("button.hoverBackground"))))
-                .when(empty, |button| button.bg(self.color("button.secondaryBackground")))
+                .child(self.icon("arrow-up", 22., 14., self.color("disabledForeground")))
+        } else {
+            let button_foreground = self.theme.color("button.foreground").unwrap_or_else(|| self.chat_foreground());
+            let button_hover = self.color("button.hoverBackground");
+            div()
+                .id("chat-send")
+                .flex_none()
+                .size(px(22.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .bg(self.color("button.background"))
+                .hover(move |style| style.bg(button_hover))
                 .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.chat_submit(window, cx)))
-                .child(self.icon("send", 22., 16., color))
+                .child(self.icon("arrow-up", 22., 14., button_foreground))
         };
 
-        let input = div()
-            .h(px(input_height))
-            .w_full()
-            .px(px(8.))
-            .pt(px(5.))
-            .child(self.input_text(
-                InputId::Chat,
-                InputLook { password: false, placeholder: Some("Ask RSCode… (Enter to send, Shift+Enter for a new line)".into()), focused },
-                cx,
-            ));
-
+        let placeholder = self.chat_placeholder();
         div()
             .flex_none()
-            .px(px(8.))
+            .w_full()
+            .px(px(12.))
+            .pt(px(4.))
             .pb(px(8.))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(context_row)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .w_full()
-                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .rounded(px(8.))
                     .border_1()
                     .border_color(border)
                     .bg(self.color("input.background"))
-                    .child(input)
-                    .child(div().flex().items_center().justify_between().gap(px(6.)).px(px(6.)).pb(px(6.)).child(provider_button).child(send_button)),
+                    .px(px(6.))
+                    .pb(px(6.))
+                    .when(!self.chat.attachments.is_empty(), |container| container.child(attachments))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(input_height))
+                            .pl(px(4.))
+                            .pt(px(4.))
+                            .child(self.input_text(InputId::Chat, InputLook { password: false, placeholder: Some(placeholder), focused }, cx)),
+                    )
+                    .child(div().flex().items_center().gap(px(2.)).mt(px(4.)).child(left_toolbar).child(execute)),
             )
     }
 }
 
-fn tool_icon(name: &str) -> &'static str {
-    match name {
-        "read_file" => "file",
-        "list_files" => "files",
-        "search_files" => "search",
-        "propose_file_edit" => "diff",
-        _ if name.starts_with("mcp__") => "gear",
-        _ => "tools",
+/// Whether the item at `index` continues a response that already started in this turn (so it gets no second avatar).
+fn response_has_prior_items(items: &[ChatItem], index: usize) -> bool {
+    for item in items[..index].iter().rev() {
+        match item {
+            ChatItem::User { .. } | ChatItem::Error(_) | ChatItem::Permission { .. } => return false,
+            ChatItem::Assistant { .. } | ChatItem::Tool { .. } | ChatItem::Edit { .. } => return true,
+        }
     }
+    false
 }
 
+/// Whether no more assistant content follows this item in the same turn: the response's footer goes here.
+fn response_ends_at(items: &[ChatItem], index: usize) -> bool {
+    !items[index + 1..].iter().any(|item| matches!(item, ChatItem::Assistant { .. } | ChatItem::Tool { .. } | ChatItem::Edit { .. }))
+}
+
+/// Added and removed line counts between two versions: common prefix and suffix are trimmed first.
+fn line_change_counts(original: &str, proposed: &str) -> (usize, usize) {
+    let old: Vec<&str> = original.lines().collect();
+    let new: Vec<&str> = proposed.lines().collect();
+    let mut prefix = 0;
+    while prefix < old.len() && prefix < new.len() && old[prefix] == new[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old.len() - prefix && suffix < new.len() - prefix && old[old.len() - 1 - suffix] == new[new.len() - 1 - suffix] {
+        suffix += 1;
+    }
+    (new.len() - prefix - suffix, old.len() - prefix - suffix)
+}
+
+/// A tool invocation's title and one-line detail: built-in tools read as phrases, MCP and ACP tools keep their name/title.
+fn tool_display(name: &str, arguments: &str) -> (String, String) {
+    let parsed = serde_json::from_str::<Value>(arguments).ok();
+    let field = |key: &str| parsed.as_ref().and_then(|value| value.get(key)).and_then(Value::as_str).map(str::to_owned);
+    match name {
+        "read_file" => ("Read file".into(), field("path").unwrap_or_else(|| tool_summary(arguments))),
+        "list_files" => ("List files".into(), field("path").unwrap_or_default()),
+        "search_files" => ("Search files".into(), field("query").or_else(|| field("pattern")).unwrap_or_else(|| tool_summary(arguments))),
+        "propose_file_edit" => ("Edit file".into(), field("path").unwrap_or_default()),
+        other => {
+            let title = if other.starts_with("mcp__") { other.rsplit("__").next().unwrap_or(other).to_string() } else { other.to_string() };
+            let detail = field("path").or_else(|| field("query")).unwrap_or_else(|| tool_summary(arguments));
+            (title, detail)
+        }
+    }
+}
 fn tool_summary(arguments: &str) -> String {
     let trimmed = arguments.trim();
     if trimmed.is_empty() {
@@ -1467,6 +1995,7 @@ fn relative_display_path(path: &Path, root: Option<&Path>) -> String {
 }
 
 /// Splits an agent command line into the program and its arguments, honoring quotes.
+#[cfg(test)]
 pub fn split_command_line(input: &str) -> (String, Vec<String>) {
     let mut parts: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -1493,10 +2022,10 @@ pub fn split_command_line(input: &str) -> (String, Vec<String>) {
     }
 }
 
-fn run_openai_turn(config: AiConfig, root: Option<PathBuf>, context: String, history: Vec<Value>, prompt: String, mcp: Arc<McpManager>, cancel: CancelHandle, tx: UnboundedSender<ChatEvent>) {
+fn run_openai_turn(config: AiConfig, root: Option<PathBuf>, context: String, history: Vec<Value>, prompt: String, mode: ChatMode, mcp: Arc<McpManager>, cancel: CancelHandle, tx: UnboundedSender<ChatEvent>) {
     let model = if config.openai.model.trim().is_empty() { "gpt-4o-mini".to_string() } else { config.openai.model.clone() };
     let mut messages: Vec<Value> = Vec::new();
-    messages.push(json!({ "role": "system", "content": system_prompt(root.as_deref()) }));
+    messages.push(json!({ "role": "system", "content": system_prompt(root.as_deref(), mode) }));
     for message in history {
         if message["role"] != "system" {
             messages.push(message);
@@ -1505,12 +2034,17 @@ fn run_openai_turn(config: AiConfig, root: Option<PathBuf>, context: String, his
     let user_content = if context.is_empty() { prompt } else { format!("{prompt}{context}") };
     messages.push(json!({ "role": "user", "content": user_content }));
 
-    let mcp_tools: Vec<McpTool> = mcp.list_tools();
-    let mut tools = crate::ai::tools::builtin_tools();
-    for tool in &mcp_tools {
-        let description = if tool.description.is_empty() { format!("MCP tool {} from server {}", tool.name, tool.server) } else { format!("[MCP: {}] {}", tool.server, tool.description) };
-        tools.push(crate::ai::openai::tool_schema(&tool.exposed_name, &description, tool.input_schema.clone()));
-    }
+    let (mcp_tools, tools): (Vec<McpTool>, Vec<Value>) = if mode == ChatMode::Agent {
+        let mcp_tools: Vec<McpTool> = mcp.list_tools();
+        let mut tools = crate::ai::tools::builtin_tools();
+        for tool in &mcp_tools {
+            let description = if tool.description.is_empty() { format!("MCP tool {} from server {}", tool.name, tool.server) } else { format!("[MCP: {}] {}", tool.server, tool.description) };
+            tools.push(crate::ai::openai::tool_schema(&tool.exposed_name, &description, tool.input_schema.clone()));
+        }
+        (mcp_tools, tools)
+    } else {
+        (Vec::new(), Vec::new())
+    };
 
     let mut rounds = 0usize;
     loop {

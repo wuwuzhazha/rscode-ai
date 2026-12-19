@@ -62,6 +62,8 @@ pub enum InputId {
     Dialog(usize),
     /// The AI chat composer.
     Chat,
+    /// An input on the AI Settings editor page.
+    AiSettings(usize),
 }
 
 const INPUTS: [InputId; 33] = [
@@ -239,6 +241,7 @@ impl Workbench {
             InputId::TrustedPath => &self.trust_editor.path_view,
             InputId::Chat => &self.chat.view,
             InputId::Dialog(index) => self.dialog_input(index).map_or(&self.rename.view, |input| &input.view),
+            InputId::AiSettings(index) => self.ai_inputs.get(index).map_or(&self.rename.view, |input| &input.view),
         }
     }
 
@@ -286,6 +289,10 @@ impl Workbench {
                 Some(input) => &mut input.view,
                 None => &mut self.rename.view,
             },
+            InputId::AiSettings(index) => match self.ai_inputs.get_mut(index) {
+                Some(input) => &mut input.view,
+                None => &mut self.rename.view,
+            },
         }
     }
 
@@ -327,6 +334,7 @@ impl Workbench {
             InputId::TrustedPath => self.trust_editor.path_focus.as_ref().unwrap_or(&self.rename.focus),
             InputId::Chat => &self.chat.focus,
             InputId::Dialog(index) => self.dialog_input(index).map_or(&self.rename.focus, |input| &input.focus),
+            InputId::AiSettings(index) => self.ai_inputs.get(index).map_or(&self.rename.focus, |input| &input.focus),
         }
     }
 
@@ -368,6 +376,7 @@ impl Workbench {
             InputId::TrustedPath => self.trust_editor.edit.as_ref().map(|(_, input)| input),
             InputId::Chat => Some(&self.chat.composer),
             InputId::Dialog(index) => self.dialog_input(index).map(|input| &input.input),
+            InputId::AiSettings(index) => self.ai_inputs.get(index).map(|input| &input.input),
         }
     }
 
@@ -383,7 +392,13 @@ impl Workbench {
 
     fn input_ids(&self) -> impl Iterator<Item = InputId> + use<> {
         let dialog_inputs = self.dialogs.first().map_or(0, |shown| shown.inputs.len());
-        INPUTS.into_iter().chain(SEARCH_FIELDS.map(InputId::Search)).chain(SEARCH_EDITOR_FIELDS.map(InputId::SearchEditor)).chain((0..dialog_inputs).map(InputId::Dialog))
+        let ai_inputs = self.ai_inputs.len();
+        INPUTS
+            .into_iter()
+            .chain(SEARCH_FIELDS.map(InputId::Search))
+            .chain(SEARCH_EDITOR_FIELDS.map(InputId::SearchEditor))
+            .chain((0..dialog_inputs).map(InputId::Dialog))
+            .chain((0..ai_inputs).map(InputId::AiSettings))
     }
 
     /// Runs `edit` on the element's value and restarts the caret blink.
@@ -525,6 +540,13 @@ impl Workbench {
             InputId::Chat => {
                 edit(&mut self.chat.composer);
                 cx.notify();
+                Outcome::done()
+            }
+            InputId::AiSettings(index) => {
+                if let Some(input) = self.ai_inputs.get_mut(index) {
+                    edit(&mut input.input);
+                    cx.notify();
+                }
                 Outcome::done()
             }
             InputId::Dialog(index) => {
@@ -846,6 +868,7 @@ impl Workbench {
                 InputId::Rename => "rename-input-text".into(),
                 InputId::TrustedPath => "trusted-path-input-text".into(),
                 InputId::Chat => "chat-composer-text".into(),
+                InputId::AiSettings(index) => ("ai-settings-input", index).into(),
                 InputId::Dialog(index) => ("dialog-input-text", index).into(),
             })
             .flex_1()

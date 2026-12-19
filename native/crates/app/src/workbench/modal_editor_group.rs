@@ -27,7 +27,8 @@ pub(super) const KEYBINDINGS_EDITOR_PATH: &str = "/keybindingseditor";
 pub(super) const PROFILES_EDITOR_PATH: &str = "/profileseditor";
 pub(super) const WORKSPACE_TRUST_EDITOR_PATH: &str = "/workspacetrusteditor";
 pub(super) const APPEARANCE_EDITOR_PATH: &str = "/appearanceeditor";
-const PREFERENCES_EDITOR_PATHS: [&str; 5] = [SETTINGS_EDITOR_PATH, KEYBINDINGS_EDITOR_PATH, PROFILES_EDITOR_PATH, WORKSPACE_TRUST_EDITOR_PATH, APPEARANCE_EDITOR_PATH];
+pub(super) const AI_SETTINGS_EDITOR_PATH: &str = "/aisettingseditor";
+const PREFERENCES_EDITOR_PATHS: [&str; 6] = [SETTINGS_EDITOR_PATH, KEYBINDINGS_EDITOR_PATH, PROFILES_EDITOR_PATH, WORKSPACE_TRUST_EDITOR_PATH, APPEARANCE_EDITOR_PATH, AI_SETTINGS_EDITOR_PATH];
 
 impl Workbench {
     /// `getEditorGroupFromOptions`: the modal group unless `workbench.editor.useModal` is `off` or extension tests run.
@@ -96,7 +97,7 @@ impl Workbench {
     /// its state (`EditorInput.dispose`), and the focus a closed one had goes to the modal's new active editor, or back
     /// to where it was before the modal opened.
     pub(super) fn sync_preferences_editors(&mut self, cx: &mut Context<Self>) {
-        let alive = self.settings_editor.open || self.keybindings_editor.open || self.user_data_profiles.editor.open || self.trust_editor.open || self.appearance_editor.open;
+        let alive = self.settings_editor.open || self.keybindings_editor.open || self.user_data_profiles.editor.open || self.trust_editor.open || self.appearance_editor.open || self.ai_settings.open;
         let Some(main_window) = self.auxiliary_windows.main_window.filter(|_| alive) else { return };
         let workbench = cx.entity();
         cx.defer(move |cx| {
@@ -120,6 +121,9 @@ impl Workbench {
         }
         if self.appearance_editor.open && !self.preferences_editor_open(APPEARANCE_EDITOR_PATH) {
             self.dispose_appearance_editor(cx);
+        }
+        if self.ai_settings.open && !self.preferences_editor_open(AI_SETTINGS_EDITOR_PATH) {
+            self.dispose_ai_settings(cx);
         }
         let active = self.modal_active_editor().map(|editor| (editor.document().scheme.clone(), editor.document().path.clone()));
         let Some((scheme, path)) = active else {
@@ -146,6 +150,7 @@ impl Workbench {
             KEYBINDINGS_EDITOR_PATH => self.keybindings_editor_focused(window),
             PROFILES_EDITOR_PATH => self.profiles_editor_focused(window),
             WORKSPACE_TRUST_EDITOR_PATH => self.workspace_trust_editor_focused(window),
+            AI_SETTINGS_EDITOR_PATH => self.ai_settings_editor_focused(window),
             _ => self.appearance_editor_focused(window),
         }
     }
@@ -156,6 +161,7 @@ impl Workbench {
             KEYBINDINGS_EDITOR_PATH => self.focus_keybindings_search(window, cx),
             PROFILES_EDITOR_PATH => self.focus_profiles_editor(window, cx),
             WORKSPACE_TRUST_EDITOR_PATH => self.focus_workspace_trust_editor(window, cx),
+            AI_SETTINGS_EDITOR_PATH => self.focus_ai_settings(window, cx),
             _ => self.focus_appearance_editor(window, cx),
         }
     }
@@ -293,6 +299,7 @@ impl Workbench {
                 Some(PROFILES_EDITOR_PATH) => Some(self.profiles_editor_widget(window, cx)),
                 Some(WORKSPACE_TRUST_EDITOR_PATH) => Some(self.workspace_trust_editor_widget(window, cx)),
                 Some(APPEARANCE_EDITOR_PATH) => Some(self.appearance_editor_widget(window, cx)),
+                Some(AI_SETTINGS_EDITOR_PATH) => Some(self.ai_settings_widget(window, cx)),
                 _ => Some(self.keybindings_editor_widget(window, cx)),
             };
         }

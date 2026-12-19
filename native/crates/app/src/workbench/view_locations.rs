@@ -372,9 +372,8 @@ impl Workbench {
             SideBarView::Scm => Some(SCM_CONTAINER),
             SideBarView::Debug => Some(DEBUG_CONTAINER),
             SideBarView::Testing => Some(TESTING_CONTAINER),
-            SideBarView::Chat => Some(super::chat_view::CHAT_CONTAINER),
             SideBarView::Contributed(id) | SideBarView::Generated(id) => Some(id),
-            SideBarView::Extensions => None,
+            SideBarView::Extensions | SideBarView::Chat => None,
         }
     }
 
@@ -789,7 +788,8 @@ pub(super) fn side_bar_view_of(container: &'static str) -> SideBarView {
         SCM_CONTAINER => SideBarView::Scm,
         DEBUG_CONTAINER => SideBarView::Debug,
         TESTING_CONTAINER => SideBarView::Testing,
-        super::chat_view::CHAT_CONTAINER => SideBarView::Chat,
+        // Chat moved to the Secondary Side Bar; an old stored primary container falls back to the Explorer.
+        super::chat_view::CHAT_CONTAINER => SideBarView::Explorer,
         super::extensions_view::VIEWLET_ID => SideBarView::Extensions,
         other => match pane_container(other) {
             PaneContainer::Contributed(id) => SideBarView::Contributed(id),
