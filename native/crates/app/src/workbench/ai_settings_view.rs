@@ -1736,7 +1736,7 @@ mod tests {
         assert!(valid_endpoint("http://localhost:11434/v1"));
         assert!(valid_endpoint("http://127.0.0.1:1234/v1"));
         assert!(!valid_endpoint("http://api.example.com/v1"));
-        assert!(!valid_endpoint("https://user:secret@api.example.com/v1"));
+        assert!(!valid_endpoint("https://user:pass@api.example.com/v1"));
         assert!(!valid_endpoint("https://api.example.com/v1?x=1"));
         assert!(!valid_endpoint("ftp://api.example.com"));
         assert!(!valid_endpoint(""));
